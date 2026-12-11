@@ -1,6 +1,21 @@
 # Jetlag
 
-Jetlag is a local Hong Kong public transport planner. It finds a journey using at least one transit service and avoids travel along the Transport Department’s numbered [Strategic Routes 1–10](https://www.td.gov.hk/en/transport_in_hong_kong/hk_strategic_route_and_exit_number_system/map/index.html). Choose an address, a stop, latitude and longitude, or a point on the map for either endpoint. Set the walking limit at the start, at each interchange and at the destination independently, in minutes. Walking uses 80 metres per minute. The interchange limit accepts 0–6.
+Jetlag is a Hong Kong public transport planner. It finds a journey using at least one transit service and avoids travel along the Transport Department’s numbered [Strategic Routes 1–10](https://www.td.gov.hk/en/transport_in_hong_kong/hk_strategic_route_and_exit_number_system/map/index.html). Choose an address, a stop, latitude and longitude, or a point on the map for either endpoint. Set the walking limit at the start, at each interchange and at the destination independently, in minutes. Walking uses 80 metres per minute. The interchange limit accepts 0–6.
+
+## GitHub Pages
+
+In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**. Push the project to `main` or run **Deploy Jetlag to GitHub Pages** from the **Actions** tab. The workflow prepares the data, builds `dist/` and publishes it. The first run downloads the transport and road datasets. Later runs can reuse the cached snapshot. To refresh the snapshot, delete the `jetlag-snapshot-…` entry under **Actions → Caches** and rerun the workflow. [GitHub Pages publishing settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+To build and preview the static site locally, prepare the data once with `npm run setup` or use your existing snapshot, then run:
+
+```sh
+npm run build:pages
+python3 -m http.server 4173 --directory dist
+```
+
+Open [the static preview](http://127.0.0.1:4173). The build uses the root `index.html` and files in `public/`, and puts a complete static site in `dist/`. A browser worker downloads the compressed routing network once per page load. It fetches the original transit alignments for the returned journeys and supports hosting at a repository path such as `/jetlag_route_planner/`.
+
+The static site searches stop names locally and supports map pins and coordinates. Address search and live arrivals depend on the external APIs allowing browser requests from the site. When an arrival feed is inaccessible, Jetlag uses the available timetable or shows a minimum journey time. Basemap tiles also require internet access.
 
 ## Run locally
 

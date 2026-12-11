@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.mjs",
     "setup": "node src/prepare.mjs",
+    "build:pages": "node src/build-pages.mjs",
     "update-transit": "node src/mtr-bus.mjs",
     "test": "node --test",
     "benchmark": "node src/benchmark.mjs"

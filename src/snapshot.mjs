@@ -38,7 +38,7 @@ export async function saveNetwork(path, input, sources) {
   }
 }
 
-export async function loadRouter(path) {
+export async function loadNetwork(path) {
   const data = await readJSON(path);
   if (data.version !== version) throw new Error('Snapshot version changed. Run npm run setup.');
   const directory = dirname(path);
@@ -74,6 +74,11 @@ export async function loadRouter(path) {
       finally { closeSync(fd); }
     };
   }
+  return { data, calendar, readGeometry };
+}
+
+export async function loadRouter(path) {
+  const { data, calendar, readGeometry } = await loadNetwork(path);
   const router = new Router(data, readGeometry);
   router.calendar = calendar;
   return router;

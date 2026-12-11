@@ -1,4 +1,5 @@
 import { JourneyMap } from './map.js';
+import { api, staticSite } from './api.js';
 
 const $ = id => document.getElementById(id);
 const modeNames = { bus: 'Bus', mtrBus: 'MTR Bus', minibus: 'Minibus', mtr: 'MTR', lightRail: 'Light Rail', ferry: 'Ferry', tram: 'Tram', peak: 'Peak Tram' };
@@ -35,13 +36,6 @@ function coordinate(value) {
   const [lon, lat] = point;
   if (lon < 113.76 || lon > 114.51 || lat < 22.13 || lat > 22.58) return null;
   return { name: `${lat.toFixed(5)}, ${lon.toFixed(5)}`, point };
-}
-
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed');
-  return data;
 }
 
 const map = new JourneyMap($('map'), point => {
@@ -327,7 +321,7 @@ const reasons = {
 };
 $('planner').addEventListener('submit', async event => {
   event.preventDefault();
-  if (busy) return;
+  if (busy || !ready) return;
   const walks = [...$('walk-fields').querySelectorAll('input')];
   const invalid = walks.find(input => !input.validity.valid);
   if (invalid) {
@@ -342,7 +336,6 @@ $('planner').addEventListener('submit', async event => {
   status(refresh ? 'Refreshing options and arrivals…' : 'Finding eligible journeys…');
   let version;
   try {
-    if (!ready) throw new Error('Route data is unavailable. Run npm run setup and restart Jetlag.');
     const start = await selected(states.start);
     const end = await selected(states.end);
     if (states.start.place !== start || states.end.place !== end) return;
@@ -374,6 +367,7 @@ $('map-home').addEventListener('click', () => map.fit());
 $('show-roads').addEventListener('change', event => { map.showRoads = event.target.checked; map.render(); });
 $('about').addEventListener('click', () => $('data-dialog').showModal());
 
+submit.disabled = true;
 api('/api/status').then(data => {
   ready = data.ready;
   if (!ready) {
@@ -381,6 +375,7 @@ api('/api/status').then(data => {
     $('coverage').textContent = 'There is no local route snapshot yet.';
     return;
   }
+  submit.disabled = false;
   const modes = Object.entries(data.stats).filter(([, count]) => count.usable).map(([mode]) => modeNames[mode]);
   $('coverage').textContent = `Snapshot prepared ${new Date(data.prepared).toLocaleDateString()}. Available modes: ${modes.join(', ')}.`;
   if (data.sources?.walking) {
@@ -388,5 +383,5 @@ api('/api/status').then(data => {
     $('walking-source').hidden = false;
   }
   status(null);
-}).catch(() => status('Could not reach the Jetlag server.', 'error'));
+}).catch(error => status(staticSite ? error.message : 'Could not reach the Jetlag server.', 'error'));
 api('/api/roads').then(roads => { map.roads = roads; map.render(); }).catch(() => {});

@@ -1,4 +1,3 @@
-import { performance } from 'node:perf_hooks';
 import { roadFilter } from './geo.mjs';
 import { WalkingNetwork } from './walking.mjs';
 import { searchOptions, serviceIdentity, sameService } from './options.mjs';
@@ -10,6 +9,10 @@ export const MAX_WALK = 30;
 
 function rememberStops(boardings, id, instruction) {
   if (instruction.total < (boardings.get(id)?.total ?? Infinity)) boardings.set(id, instruction);
+}
+
+export function rideLine(shape, from, to) {
+  return shape.slice(from, to).flatMap((points, i) => i ? points.slice(1) : points);
 }
 
 export class Router {
@@ -119,10 +122,10 @@ export class Router {
       { sort: 'time', limit: 10, holiday: false, workLimitMs: 3000, ...settings, began }, METRES_PER_MINUTE);
     if (result.reason) return finish(result);
     return finish({ limited: result.limited, options: result.candidates.map(candidate =>
-      this.reconstruct(candidate, start, end, startSnap, endSnap, settings.holiday, true)) });
+      this.reconstruct(candidate, start, end, startSnap, endSnap, settings.holiday, true, settings.deferGeometry)) });
   }
 
-  reconstruct(best, start, end, startSnap, endSnap, holiday = false, details = false) {
+  reconstruct(best, start, end, startSnap, endSnap, holiday = false, details = false, deferGeometry = false) {
     const stop = id => this.stops[id];
     const walk = (from, to, a, b, metres, kind) => {
       const route = this.foot.walk(a, metres + 0.001, null, b);
@@ -134,10 +137,11 @@ export class Router {
       const { pattern, from, to, previous } = riding;
       const firstStop = pattern.stops[from];
       const via = pattern.stops.slice(from, to + 1).map(stop);
-      const shape = pattern.legs ?? this.readGeometry(pattern.geometry);
-      const line = shape.slice(from, to).flatMap((points, i) => i ? points.slice(1) : points);
+      const geometry = deferGeometry && !pattern.legs
+        ? { shapeRef: { key: pattern.geometry, from, to } }
+        : { line: rideLine(pattern.legs ?? this.readGeometry(pattern.geometry), from, to) };
       legs.push({ mode: pattern.mode, service: pattern.service, operator: pattern.operator, headsign: pattern.headsign,
-        from: via[0], to: via.at(-1), via, line, minutes: pattern.times[to] - pattern.times[from], note: pattern.note,
+        from: via[0], to: via.at(-1), via, ...geometry, minutes: pattern.times[to] - pattern.times[from], note: pattern.note,
         ...(details && { arrivalRefs: pattern.arrivalRefs?.[from], fare: fareAt(pattern, from, holiday),
           schedule: pattern.schedule ? { bands: pattern.schedule.bands, offset: pattern.schedule.offsets[from] } : undefined }) });
       const transfer = previous.previous;

@@ -1,0 +1,69 @@
+name: Deploy Jetlag to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/configure-pages@v5
+      - run: npm test
+
+      - name: Restore the prepared transit snapshot
+        id: snapshot
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/network.json
+            data/transit-*.jsonl
+            data/mtr-bus.json
+            data/raw/JSON_BUS.json
+            data/raw/JSON_GMB.json
+            data/raw/JSON_FERRY.json
+            data/raw/rail-services.json
+          key: jetlag-snapshot-${{ runner.os }}-${{ hashFiles('src/prepare.mjs', 'src/sources.mjs', 'src/build-data.mjs', 'src/geo.mjs', 'src/hk-grid.mjs', 'src/mtr-bus.mjs', 'src/spatial_archive.py', 'src/snapshot.mjs', 'src/shape-store.mjs', 'src/feature-stream.mjs') }}
+
+      - name: Install uv for spatial imports
+        if: steps.snapshot.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10
+        with:
+          version: latest-known
+          enable-cache: false
+      - name: Prepare transit and walking data
+        if: steps.snapshot.outputs.cache-hit != 'true'
+        run: npm run setup
+      - name: Build the static site
+        run: npm run build:pages
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish Jetlag
+        id: deployment
+        uses: actions/deploy-pages@v4
