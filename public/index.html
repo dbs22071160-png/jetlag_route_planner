@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171c26">
+  <title>Jetlag — Hong Kong transit planner</title>
+  <meta name="description" content="Plan a public transport journey around Hong Kong that avoids Strategic Routes 1–10.">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="/" class="brand" aria-label="Jetlag home"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span><span>jetlag<span class="brand-dot">.</span></span></a>
+    <span class="header-location">Hong Kong <span lang="zh-Hant">香港</span></span>
+    <button type="button" id="about" class="about-button">Data &amp; coverage</button>
+  </header>
+  <main class="layout">
+    <section class="sidebar" aria-labelledby="planner-title">
+      <div class="intro">
+        <p class="eyebrow">HONG KONG TRANSIT PLANNER</p>
+        <h1 id="planner-title">Plan a journey</h1>
+        <p>Find public transport that avoids Strategic Routes 1–10.</p>
+      </div>
+      <form id="planner" novalidate>
+        <div class="places">
+          <div class="place-row">
+            <span class="place-mark origin" aria-hidden="true"></span>
+            <div class="place-field">
+              <label for="start">Start</label>
+              <input id="start" placeholder="Address, stop or coordinates" role="combobox" aria-expanded="false" aria-controls="start-results" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+              <ul id="start-results" class="suggestions" role="listbox" hidden></ul>
+            </div>
+            <button id="pick-start" type="button" class="pin-button" title="Pick start on the map" aria-label="Pick start on the map" aria-pressed="false"><i class="crosshair" aria-hidden="true"></i></button>
+          </div>
+          <div class="place-divider"><button type="button" id="swap" title="Swap start and destination" aria-label="Swap start and destination">⇅</button></div>
+          <div class="place-row">
+            <span class="place-mark destination" aria-hidden="true"></span>
+            <div class="place-field">
+              <label for="end">Destination</label>
+              <input id="end" placeholder="Address, stop or coordinates" role="combobox" aria-expanded="false" aria-controls="end-results" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+              <ul id="end-results" class="suggestions" role="listbox" hidden></ul>
+            </div>
+            <button id="pick-end" type="button" class="pin-button" title="Pick destination on the map" aria-label="Pick destination on the map" aria-pressed="false"><i class="crosshair" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <div class="limits">
+          <label class="transfer-limit" for="changes"><span>Maximum interchanges</span><span class="select"><select id="changes">
+            <option value="0">0 · Direct</option><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
+          </select></span></label>
+          <label class="transfer-limit ranking" for="ranking"><span>Rank routes by</span><span class="select"><select id="ranking">
+            <option value="time">Fastest</option><option value="fare">Lowest fare</option><option value="transfers">Fewest interchanges</option><option value="walk">Least walking</option>
+          </select></span></label>
+          <details open>
+            <summary>Walking limits <small>minutes per leg</small></summary>
+            <div class="walk-fields" id="walk-fields">
+              <label for="access">At start <input id="access" type="number" min="0" max="30" value="8" required></label>
+              <label for="egress">At destination <input id="egress" type="number" min="0" max="30" value="8" required></label>
+            </div>
+          </details>
+        </div>
+        <button class="primary" type="submit" id="submit">Find a route<span class="button-route" aria-hidden="true">⌖</span></button>
+      </form>
+      <div id="notice" class="notice muted" role="status" aria-live="polite">Loading route data…</div>
+      <section id="results" aria-label="Journey results" hidden></section>
+    </section>
+    <section class="map-panel" aria-label="Interactive Hong Kong map">
+      <canvas id="map" tabindex="0" aria-label="Hong Kong map. Use arrow keys to pan and plus or minus to zoom."></canvas>
+      <div class="map-header">
+        <div class="map-title"><span class="map-status" aria-hidden="true"></span> Hong Kong map</div>
+        <label class="layer"><input type="checkbox" id="show-roads" checked><span>Strategic routes</span></label>
+      </div>
+      <div id="map-prompt" class="map-prompt" hidden></div>
+      <div class="map-controls" aria-label="Map controls">
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" id="map-home" aria-label="Fit journey or reset map" title="Fit journey or reset map"><i class="crosshair" aria-hidden="true"></i></button>
+      </div>
+      <div class="map-footer">
+        <div class="map-key" aria-label="Map legend"><span><i class="key-strategy"></i>Excluded road</span><span><i class="key-ride"></i>Transit</span><span><i class="key-walk"></i>Walk</span></div>
+        <span class="attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></span>
+      </div>
+    </section>
+  </main>
+  <dialog id="data-dialog">
+    <form method="dialog"><button class="close-button" aria-label="Close coverage information">×</button></form>
+    <h2>Data &amp; coverage</h2>
+    <p id="coverage">Loading coverage…</p>
+    <p id="walking-source" hidden></p>
+    <p>Jetlag checks ride alignments against numbered road centrelines. A crossing or an overpass does not by itself count as travel along a Strategic Route.</p>
+    <p>Total times include walking, riding and available waiting estimates. Fares are estimated adult fares before interchange discounts. Operator feeds may report scheduled times or no prediction for a stop.</p>
+    <ul>
+      <li><a href="https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-geojson" target="_blank" rel="noreferrer">Transport Department route and stop data</a></li>
+      <li><a href="https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities/resource/3674185d-d5c2-4f60-98df-ad102e2949f6" target="_blank" rel="noreferrer">MTR Bus fares</a> · <a href="https://data.gov.hk/en-data/dataset/mtr-mtr_bus-mtr-bus-eta-data" target="_blank" rel="noreferrer">MTR Bus arrivals</a></li>
+      <li><a href="https://data.gov.hk/en-data/dataset/hk-td-tis_15-road-network-v2" target="_blank" rel="noreferrer">Strategic Route centrelines</a></li>
+      <li><a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-pedestrian-network" target="_blank" rel="noreferrer">Lands Department pedestrian network</a></li>
+      <li><a href="https://github.com/hkbus/route-waypoints" target="_blank" rel="noreferrer">HK Bus Crawling@2021 waypoints</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap tram alignments</a></li>
+    </ul>
+  </dialog>
+</body>
+</html>

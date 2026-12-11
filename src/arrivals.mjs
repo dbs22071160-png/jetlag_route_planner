@@ -1,0 +1,127 @@
+import { compareOptions } from './options.mjs';
+
+import { minute, timetable } from './timetable.mjs';
+
+const scheduledMark = /schedul|time.?table|預定|預計班次/i;
+
+function query(ref) {
+  const route = encodeURIComponent(ref.route ?? '');
+  const stop = encodeURIComponent(ref.stop ?? '');
+  if (ref.co === 'kmb') return { url: `https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/${stop}` };
+  if (ref.co === 'ctb') return { url: `https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${stop}/${route}` };
+  if (ref.co === 'nlb') return { url: `https://rt.data.gov.hk/v2/transport/nlb/stop.php?${new URLSearchParams({ action: 'estimatedArrivals', routeId: ref.routeId, stopId: ref.stop, language: 'en' })}` };
+  if (ref.co === 'gmb') return { url: `https://data.etagmb.gov.hk/eta/route-stop/${[ref.routeId, ref.bound, ref.seq].map(encodeURIComponent).join('/')}` };
+  if (ref.co === 'lrtfeeder') return { url: 'https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule',
+    body: JSON.stringify({ language: 'en', routeName: ref.route }) };
+  return null;
+}
+
+const dateTime = input => typeof input === 'string' && input ? Date.parse(input) : NaN;
+const flag = value => String(value) === '1';
+const fromRow = (time, scheduled) => ({ time, kind: scheduled ? 'scheduled' : 'live' });
+
+export function providerArrivals(ref, payload, fetchedAt) {
+  if (!payload) return [];
+  if (ref.co === 'kmb' || ref.co === 'ctb') {
+    return (payload.data ?? []).filter(r => String(r.route).toUpperCase() === String(ref.route).toUpperCase() &&
+      (ref.bound === 'O' || ref.bound === 'I' ? r.dir === ref.bound : true) && +r.seq === +ref.seq &&
+      (ref.co !== 'kmb' || r.service_type == null || +r.service_type === +ref.serviceType))
+      .map(r => fromRow(dateTime(r.eta), scheduledMark.test(r.rmk_en ?? '')));
+  }
+  if (ref.co === 'gmb') {
+    const rows = Array.isArray(payload.data) ? payload.data : [payload.data];
+    return rows.filter(row => row && row.enabled !== false).flatMap(row => (row.eta ?? []).map(r =>
+      fromRow(dateTime(r.timestamp), scheduledMark.test(r.remarks_en ?? ''))));
+  }
+  if (ref.co === 'nlb') {
+    return (payload.estimatedArrivals ?? []).map(r => {
+      const value = r.estimatedArrivalTime?.replace(' ', 'T');
+      return fromRow(dateTime(value && (/([+-]\d\d:\d\d|Z)$/.test(value) ? value : `${value}+08:00`)),
+        !flag(r.departed) || flag(r.noGPS));
+    });
+  }
+  if (ref.co === 'lrtfeeder') {
+    const buses = (payload.busStop ?? []).filter(stop => stop.busStopId === ref.stop && !flag(stop.isSuspended)).flatMap(stop => stop.bus ?? []);
+    if (new Set(buses.map(bus => bus.lineRef).filter(Boolean)).size > 1) return [];
+    return buses.flatMap(bus => {
+      const seconds = Number(bus.arrivalTimeInSecond) === 108000 ? bus.departureTimeInSecond : bus.arrivalTimeInSecond;
+      return seconds != null && seconds !== '' && +seconds >= 0 && +seconds < 108000
+        ? [fromRow(fetchedAt + +seconds * 1000, flag(bus.isScheduled))] : [];
+    });
+  }
+  return [];
+}
+
+export function addTiming(journey, now, calendar, lookup, departures = timetable(calendar, now)) {
+  let clock = now, waiting = 0, riding = 0, walking = 0, unknownWaits = 0;
+  const legs = journey.legs.map(leg => {
+    if (leg.mode === 'walk') { clock += leg.minutes * minute; walking += leg.minutes; return leg; }
+    const { arrivalRefs, schedule, ...ride } = leg;
+    const predictions = (arrivalRefs ?? []).flatMap(ref => lookup(ref)).filter(item => Number.isFinite(item.time) && item.time >= now)
+      .sort((a, b) => a.time - b.time);
+    const readyAt = clock;
+    const nextArrival = predictions[0];
+    const catchable = predictions.find(item => item.time >= clock);
+    const fromSchedule = catchable ? null : departures(schedule?.bands, schedule?.offset, clock);
+    const boarding = catchable ?? (fromSchedule != null ? { time: fromSchedule, kind: 'scheduled' } : null);
+    const waitMinutes = boarding ? (boarding.time - clock) / minute : null;
+    if (waitMinutes === null) unknownWaits++;
+    else { waiting += waitMinutes; clock = boarding.time; }
+    riding += ride.minutes;
+    clock += ride.minutes * minute;
+    return { ...ride, readyAt, nextArrivalAt: nextArrival?.time, nextArrivalKind: nextArrival?.kind,
+      boardAt: boarding?.time, arrivalKind: boarding?.kind, waitMinutes };
+  });
+  return { ...journey, legs, minutes: walking + waiting + riding, waiting, riding, walking, unknownWaits, arrivalAt: clock };
+}
+
+export class ArrivalService {
+  cache = new Map();
+
+  async lookup(options, signal, fetcher = fetch) {
+    const key = `${options.url}|${options.body ?? ''}`;
+    const existing = this.cache.get(key);
+    if (existing && Date.now() - existing.started < 20000) return existing.promise;
+    if (signal.aborted) return null;
+    const promise = (async () => {
+      try {
+        const response = await fetcher(options.url, { signal, ...(options.body && { method: 'POST', body: options.body,
+          headers: { 'Content-Type': 'application/json' } }) });
+        if (!response.ok) return null;
+        return { payload: await response.json(), fetchedAt: Date.now() };
+      } catch { return null; }
+    })();
+    this.cache.delete(key);
+    this.cache.set(key, { promise, started: Date.now() });
+    if (this.cache.size > 450) this.cache.delete(this.cache.keys().next().value);
+    const response = await promise;
+    if (!response && this.cache.get(key)?.promise === promise) this.cache.delete(key);
+    return response;
+  }
+
+  async estimate(journeys, { now, sort, calendar, deadline = 1300, fetcher } = {}) {
+    const refs = new Map();
+    for (const journey of journeys) for (const leg of journey.legs) for (const ref of leg.arrivalRefs ?? []) {
+      refs.set(JSON.stringify(ref), ref);
+    }
+    const results = new Map();
+    if (refs.size) {
+      const signal = AbortSignal.timeout(deadline);
+      const queue = [...refs].slice(0, 32);
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(14, queue.length) }, async () => {
+        while (next < queue.length && !signal.aborted) {
+          const [key, ref] = queue[next++];
+          try {
+            const options = query(ref);
+            const result = options && await this.lookup(options, signal, fetcher);
+            if (result) results.set(key, providerArrivals(ref, result.payload, result.fetchedAt));
+          } catch { /* One unavailable feed should not hide the other itineraries. */ }
+        }
+      }));
+    }
+    const departures = timetable(calendar, now);
+    return journeys.map(journey => addTiming(journey, now, calendar, ref => results.get(JSON.stringify(ref)) ?? [], departures))
+      .sort((a, b) => compareOptions({ ...a, total: a.minutes + a.unknownWaits * 5 }, { ...b, total: b.minutes + b.unknownWaits * 5 }, sort)).slice(0, 5);
+  }
+}

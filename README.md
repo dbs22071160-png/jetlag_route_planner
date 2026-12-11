@@ -1,0 +1,51 @@
+# Jetlag
+
+Jetlag is a local Hong Kong public transport planner. It finds a journey using at least one transit service and avoids travel along the Transport Department’s numbered [Strategic Routes 1–10](https://www.td.gov.hk/en/transport_in_hong_kong/hk_strategic_route_and_exit_number_system/map/index.html). Choose an address, a stop, latitude and longitude, or a point on the map for either endpoint. Set the walking limit at the start, at each interchange and at the destination independently, in minutes. Walking uses 80 metres per minute. The interchange limit accepts 0–6.
+
+## Run locally
+
+Requires Node.js 22 or later. No npm dependencies are required. Initial data preparation needs internet access and may take several minutes. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) to let setup run a pinned Fiona wheel for File Geodatabase archives and Osmium for the OpenStreetMap fallback. The importer uses Python packages in an isolated environment. On machines without uv, it can use Fiona and Osmium already installed for `python3`.
+
+```sh
+cd ~/Downloads/Projects/jetlag
+npm run setup
+npm start
+```
+
+Open [Jetlag on localhost](http://127.0.0.1:4173). Set `PORT` to use another port. The server loads the prepared routing snapshot once at startup and reads the selected transit geometry from its companion file. Keep `network.json` and its matching `transit-*.jsonl` file together in `data/`. Run `npm run setup -- --refresh` and restart the server to incorporate upstream updates. Address search and basemap tiles use internet access. Route searches and stop-name suggestions use the local snapshot.
+
+Setup reuses any complete downloads in `data/raw/`. For the spatial layers it tries the publisher archives and the CSDI file and feature APIs. If those are unavailable, it can use the HK Bus Crawling bulk mirror of CSDI bus and minibus alignments and a [Geofabrik extract of OpenStreetMap](https://download.geofabrik.de/asia/china/hong-kong.html) for walking. The official numbered centreline is required. The OpenStreetMap fallback preserves mapped connections by node ID and may have different footpath coverage from the Lands Department survey. The walking source appears in **Data & coverage**.
+
+### Add MTR Bus to an existing snapshot
+
+```sh
+npm run update-transit
+npm start
+```
+
+The update builds a small MTR Bus overlay beside the existing snapshot. Restart Jetlag to load it. Full setup also attempts this update. The importer uses [MTR Bus stop and fare CSVs](https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities), the Transport Department stop feed and published [OpenStreetMap bus route geometry](https://wiki.openstreetmap.org/wiki/Hong_Kong/Transport/Routes/MTR). It matches the lines to the ordered stops and applies the Strategic Route filter to each rideable section. **Data & coverage** shows the modes in the loaded graph.
+
+### Import files manually
+
+Put the WGS84 or Hong Kong 1980 Grid GeoJSON FeatureCollections below in `data/raw/`, then run `npm run setup`. Retain the source attributes and the pedestrian Z coordinate if available. For the four spatial layers you can also save the original publisher ZIP download as `roads.zip`, `walking.zip`, `bus-shapes.zip`, or `minibus-shapes.zip` in the same folder. Setup can read zipped GeoJSON and File Geodatabases. The Transport Department also provides a [direct Road Network archive](https://static.data.gov.hk/td/road-network-v2/RdNet_IRNP.gdb.zip) for `roads.zip`.
+
+| File | Layer or download |
+| --- | --- |
+| `roads.json` | [Transport Department Road Network](https://portal.csdi.gov.hk/geoportal/?datasetId=td_rcd_1638949160594_2844&lang=en), `CENTERLINE` layer with `ROUTE_NUM` |
+| `walking.json` | [Lands Department 3D Pedestrian Network](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1637222018065_52265&lang=en), `PedestrianRoute` layer |
+| `bus-shapes.json` | [CSDI Bus Route](https://portal.csdi.gov.hk/geoportal/?datasetId=td_rcd_1638844988873_41214&lang=en), route-line layer with `ROUTE_ID` and `ROUTE_SEQ` |
+| `minibus-shapes.json` | [CSDI Green Minibus Route](https://portal.csdi.gov.hk/geoportal/?datasetId=td_rcd_1697082463580_57453&lang=en), route-line layer with `ROUTE_ID` and `ROUTE_SEQ` |
+| `JSON_BUS.json`, `JSON_GMB.json` | [Transport Department route and fare GeoJSON](https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-geojson), bus and green minibus stop downloads |
+
+With just those six files the offline import compiles bus and minibus coverage. The automatic import also attempts MTR, Light Rail, ferries, street trams and Peak Tram using [HK Bus Crawling@2021 stop data](https://github.com/hkbus/hk-bus-crawling), [HK Bus Crawling@2021 waypoints](https://github.com/hkbus/route-waypoints), the Transport Department stop feed and [OpenStreetMap tram tracks](https://www.openstreetmap.org/copyright). The site’s **Data & coverage** dialog lists the modes actually present. Patterns with missing, disconnected or unalignable source geometry are omitted. The installer can reuse supplemental files cached in `data/raw/`.
+
+## Routing and timing
+
+- The import matches each ordered set of bus stops to the official direction’s line. The router clips ride legs from that line, preserving its intermediate vertices. A heading-aware spatial match checks the complete alignment against numbered centrelines and removes affected stop-to-stop legs. The geometry tolerance can also exclude closely parallel paths. A simple transverse crossing does not count as riding along the road.
+- Walking follows the mapped pedestrian network with short endpoint and stop connectors. A connector cannot cross a mapped Strategic Route. Distinct elevations can keep pedestrian paths separate at overpasses and tunnels. Estimated times cover walking and riding. Service calendars, waiting, live conditions, accessibility constraints and temporary diversions require operator information.
+- Rank results by total time, adult fare, interchanges or walking distance. Jetlag displays up to five distinct sequences of services for the selected ranking. Selecting an option updates the map and itinerary. Consecutive rides on the same service are excluded, including shared KMB and Citybus route variants.
+- The server looks up arrival estimates for verified KMB, Long Win, Citybus, New Lantao Bus, green minibus and MTR Bus boarding points. A boarding estimate uses the first vehicle the traveller can reach after walking and previous rides. The published headway timetable can supply an estimate when a live feed has no catchable vehicle. When a wait is unknown, the total is shown as a lower bound. **Refresh arrivals** updates the search and boarding estimates.
+- Fare estimates use section fares where a stop matches the fare feed and published adult full fares otherwise. The estimates exclude transfer discounts and concessions. The fare sort puts options with known fares first.
+- The server indexes walking links and transit sections locally. Searches add one ride per round and apply that round’s walking limit. The planner uses a bounded candidate search to control response time in dense networks. The results indicate when the search reached its time limit.
+
+Run `npm test` for regression checks. After setup, run `npm run benchmark` for 36 queries across Hong Kong, including changes in walking limits and interchange counts. It reports average, 95th percentile and longest routing time, plus the average for successful journeys. The average target is five seconds. The benchmark excludes initial data processing, address lookup, external arrival requests and map rendering.

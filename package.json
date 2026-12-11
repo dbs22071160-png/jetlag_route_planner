@@ -1,0 +1,13 @@
+{
+  "name": "jetlag-hk",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "setup": "node src/prepare.mjs",
+    "update-transit": "node src/mtr-bus.mjs",
+    "test": "node --test",
+    "benchmark": "node src/benchmark.mjs"
+  }
+}
