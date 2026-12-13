@@ -9,6 +9,7 @@ export class WalkingNetwork {
     this.nodes = [];
     this.edges = [];
     this.index = new SegmentGrid(90);
+    this.ferrySnaps = new Map();
     const byCoordinates = new Map();
     const add = (point, level, nodeRef) => {
       const xy = project(point);
@@ -47,7 +48,7 @@ export class WalkingNetwork {
       }
     }
     this.stopSnaps = stops.map((stop, id) => {
-      const snap = this.snap(stop.point, stop.mode === 'mtr' || stop.mode === 'ferry' ? 105 : 65);
+      const snap = stop.mode === 'ferry' ? this.ferrySnap(stop.point) : this.snap(stop.point, stop.mode === 'mtr' ? 105 : 65);
       if (snap) {
         for (const [node, cost] of this.seeds(snap)) this.nodes[node].stops.push([id, cost]);
         snap.edge.stops.push([id, snap]);
@@ -57,6 +58,24 @@ export class WalkingNetwork {
     this.costs = new Float64Array(this.nodes.length);
     this.visited = new Uint32Array(this.nodes.length);
     this.generation = 0;
+  }
+
+  ferrySnap(point) {
+    const key = point.join(',');
+    if (this.ferrySnaps.has(key)) return this.ferrySnaps.get(key);
+    let snap = this.snap(point, 105);
+    if (!snap) {
+      // An isolated pier can be an endpoint or a same-pier transfer. It has no invented footpath.
+      const xy = project(point), node = this.nodes.length;
+      this.nodes.push({ xy, edges: [], stops: [] });
+      snap = { xy, p: xy, gap: 0, t: 0, edge: { a: node, b: node, len: 0, stops: [] } };
+    }
+    this.ferrySnaps.set(key, snap);
+    return snap;
+  }
+
+  endpoint(point) {
+    return this.ferrySnaps.get(point.join(',')) ?? this.snap(point);
   }
 
   snap(point, max = 85) {

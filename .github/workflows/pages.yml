@@ -35,8 +35,12 @@ jobs:
             data/raw/JSON_BUS.json
             data/raw/JSON_GMB.json
             data/raw/JSON_FERRY.json
+            data/raw/ferry-timetables.json
+            data/raw/ferry-alignments.json
+            data/raw/ferry-details.json
+            data/raw/waypoints
             data/raw/rail-services.json
-          key: jetlag-snapshot-${{ runner.os }}-${{ hashFiles('src/prepare.mjs', 'src/sources.mjs', 'src/build-data.mjs', 'src/geo.mjs', 'src/hk-grid.mjs', 'src/mtr-bus.mjs', 'src/spatial_archive.py', 'src/snapshot.mjs', 'src/shape-store.mjs', 'src/feature-stream.mjs') }}
+          key: jetlag-snapshot-${{ runner.os }}-${{ hashFiles('src/prepare.mjs', 'src/sources.mjs', 'src/build-data.mjs', 'src/geo.mjs', 'src/hk-grid.mjs', 'src/mtr-bus.mjs', 'src/spatial_archive.py', 'src/snapshot.mjs', 'src/shape-store.mjs', 'src/feature-stream.mjs', 'src/ferries.mjs', 'src/ferry-special.mjs', 'src/ferry_*.py') }}
 
       - name: Install uv for spatial imports
         if: steps.snapshot.outputs.cache-hit != 'true'

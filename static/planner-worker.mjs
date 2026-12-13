@@ -1,6 +1,7 @@
 import { ArrivalService } from '../src/arrivals.mjs';
 import { placeSearch, planJourney, RequestError, routingStatus } from '../src/journey-api.mjs';
 import { rideLine, Router } from '../src/router.mjs';
+import { crossBoundaryDepartures } from '../src/ferry-status.mjs';
 
 const arrivals = new ArrivalService();
 
@@ -15,7 +16,7 @@ async function loadPlanner() {
   try {
     const { network, calendar } = await loadJSON('network.json.gz');
     const router = new Router(network);
-    router.calendar = { days: calendar.days, holidays: new Set(calendar.holidays) };
+    router.calendar = { ...calendar, holidays: new Set(calendar.holidays) };
     delete network.walking;
     return { router, search: placeSearch(router.stops) };
   } catch (error) {
@@ -45,8 +46,13 @@ async function loadJourneyLines(journey) {
 let planner;
 self.addEventListener('message', async ({ data: { id, path, body } }) => {
   try {
-    const { router, search } = await (planner ??= loadPlanner());
     const { pathname, searchParams } = new URL(path, import.meta.url);
+    if (pathname === '/api/ferries/departures') {
+      try { self.postMessage({ id, result: await crossBoundaryDepartures() }); }
+      catch { self.postMessage({ id, error: 'The Marine Department feed is unavailable.' }); }
+      return;
+    }
+    const { router, search } = await (planner ??= loadPlanner());
     let result;
     switch (pathname) {
       case '/api/status': result = routingStatus(router); break;

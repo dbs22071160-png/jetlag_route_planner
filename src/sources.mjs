@@ -156,7 +156,7 @@ async function publishedArchive(config) {
 async function convertArchive(kind, input, output, config) {
   const args = [pythonScript, kind, input, output, JSON.stringify(config)];
   const pack = archivePackages[kind];
-  try { await command('python3', args); return; }
+  try { await command('python3', ['-B', ...args]); return; }
   catch (error) {
     const detail = error.stderr?.trim() || error.message;
     if (!pack || (error.code !== 'ENOENT' && !detail.includes('No module named'))) throw new Error(detail);
@@ -276,6 +276,62 @@ export const getRail = () => cached('rail-services', () => json('https://data.hk
   if (!value?.routeList || !value.stopList) throw new Error('The rail source has no route and stop lists');
   return value;
 });
+
+export function getFerryTimetables() {
+  return cached('ferry-timetables', async () => {
+    const local = join(raw, 'ferry-gtfs.zip');
+    const hasLocal = await access(local).then(() => true, () => false);
+    return fromArchive({ filename: 'gtfs.zip', kind: 'ferry-gtfs', local: hasLocal ? local : undefined,
+      url: 'https://static.data.gov.hk/td/pt-headway-en/gtfs.zip' });
+  }, value => {
+    if (!Object.keys(value?.bands ?? {}).length || !value.days) throw new Error('No ferry schedules found in GTFS.');
+    return value;
+  });
+}
+
+export function getFerryDetails() {
+  return cached('ferry-details', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'jetlag-ferry-'));
+    try {
+      for (const name of ['ROUTE', 'RSTOP', 'STOP']) {
+        const file = `${name}_FERRY.xml`;
+        const text = await readFile(join(raw, file), 'utf8').catch(async error => {
+          if (error.code !== 'ENOENT') throw error;
+          return (await response(`https://static.data.gov.hk/td/routes-fares-xml/${file}`, 20000)).text();
+        });
+        await writeFile(join(directory, file), text);
+      }
+      const output = join(directory, 'details.json');
+      await convertArchive('ferry-xml', directory, output, {});
+      return await readJSON(output);
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  }, features);
+}
+
+export function getFerryAlignments() {
+  return cached('ferry-alignments', async () => {
+    // OpenStreetMap's Hong Kong ferry route index lists these alignments by way ID.
+    const routes = Object.entries({ 7030: [224759247], 7031: [4187007], 7005: [306649135], 7006: [306649155],
+      7007: [306649158], 7008: [306649159], 7019: [53204049], 7020: [53204050], 7022: [458952808],
+      7023: [53204053], 7004: [54365881], 7015: [243861501, 129530115, 447935858] });
+    const result = await pool(routes, 4, async ([route, ways]) => {
+      const lines = await pool(ways, 2, async id => {
+        try {
+          const response = await json(`https://api.openstreetmap.org/api/0.6/way/${id}/full.json`, 9000);
+          const way = response.elements.find(element => element.type === 'way' && element.id === id && element.tags?.route === 'ferry');
+          if (!way) return [];
+          const points = new Map(response.elements.filter(element => element.type === 'node').map(node => [node.id, [node.lon, node.lat]]));
+          const line = way.nodes.map(node => points.get(node));
+          return line.length > 1 && line.every(point => point?.every(Number.isFinite)) ? line : [];
+        } catch { return []; }
+      });
+      return [route, lines.filter(line => line.length)];
+    });
+    const alignments = Object.fromEntries(result.filter(([, lines]) => lines.length));
+    if (!Object.keys(alignments).length) throw new Error('No mapped ferry alignments were downloaded.');
+    return alignments;
+  });
+}
 
 export async function getWaypoints(id) {
   if (!/^[a-z0-9_-]+$/i.test(id)) return null;

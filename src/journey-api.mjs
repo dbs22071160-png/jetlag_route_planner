@@ -48,7 +48,9 @@ export async function planJourney(router, plan, arrivals, { deferGeometry = fals
   const calendar = router.calendar ?? { days: {}, holidays: new Set() };
   const departures = timetable(calendar);
   const wait = routingWait(departures, departureAt);
-  const found = router.planOptions(plan, { sort, wait, deferGeometry, holiday: isHoliday(calendar, departureAt), limit: sort === 'time' ? 10 : 5 });
+  const holiday = isHoliday(calendar, departureAt);
+  const weekend = holiday || new Date(departureAt + hongKong).getUTCDay() === 6;
+  const found = router.planOptions(plan, { sort, wait, deferGeometry, holiday, weekend, limit: sort === 'time' ? 10 : 5 });
   if (found.reason) return found.limited ? { ...found, reason: 'search-limited' } : found;
   const options = await arrivals.estimate(found.options, { now, departureAt, scheduledOnly, sort, calendar, departures });
   return { options, sort, departureAt, scheduledOnly, computedAt: now, computationMs: found.computationMs, limited: found.limited };
@@ -56,7 +58,7 @@ export async function planJourney(router, plan, arrivals, { deferGeometry = fals
 
 export function placeSearch(stops) {
   const entries = stops.map(place => ({ place,
-    names: [place.name, place.zh, place.simplified].filter(name => typeof name === 'string' && name).map(normal) }));
+    names: [place.name, place.zh, place.simplified, ...(place.aliases ?? [])].filter(name => typeof name === 'string' && name).map(normal) }));
   const cache = new Map();
   let lastGeocode = 0;
   return async params => {

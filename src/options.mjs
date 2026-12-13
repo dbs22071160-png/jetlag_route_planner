@@ -88,7 +88,7 @@ function destinationBounds(router, last, transfers, metresPerMinute) {
   return rounds;
 }
 
-export function searchOptions(router, first, last, transfers, { sort, limit, holiday, workLimitMs, began, wait }, metresPerMinute) {
+export function searchOptions(router, first, last, transfers, { sort, limit, holiday, weekend = holiday, workLimitMs, began, wait }, metresPerMinute) {
   const best = [];
   const compare = (a, b) => compareOptions(a, b, sort);
   const labelLimit = 5;
@@ -120,7 +120,8 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
           if (lastWalk !== undefined || !final) {
             for (const ride of onBoard) {
               const total = ride.total + rideTime;
-              const arrival = { ...ride, total, pattern, to: i };
+              const fare = pattern.sectionFares ? fareSum(ride.previous.fare, fareAt(pattern, ride.from, holiday, i, weekend)) : ride.fare;
+              const arrival = { ...ride, total, fare, pattern, to: i };
               if (bound && compare(arrival, bound) > 0) continue;
               if (lastWalk !== undefined) remember(best, { ...arrival, total: total + lastWalk / metresPerMinute,
                 walked: arrival.walked + lastWalk, arrival, id: stop, distance: lastWalk }, limit, compare);
@@ -134,7 +135,7 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
           const expectedWait = wait ? wait(pattern, i, board.total) : 0;
           const unavailable = board.unavailable + (expectedWait === null ? 1 : 0);
           remember(onBoard, { from: i, total: board.total + (expectedWait ?? 0) - rideTime, walked: board.walked, changes: round, unavailable,
-            fare: fareSum(board.fare, fareAt(pattern, i, holiday)), previous: board, identity,
+            fare: fareSum(board.fare, fareAt(pattern, i, holiday, undefined, weekend)), previous: board, identity,
             signature: `${board.signature}|${identity.key}` }, labelLimit, compare);
         }
       }

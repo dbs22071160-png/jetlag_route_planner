@@ -109,6 +109,13 @@ export function attachTransitMetadata(network, feeds, directory) {
   return { days: directory?.serviceDayMap ?? {}, holidays: new Set(directory?.holidays ?? []) };
 }
 
-export function fareAt(pattern, index, holiday) {
+export function fareAt(pattern, index, holiday, to, weekend = holiday) {
+  if (pattern.sectionFares) {
+    const fares = pattern.sectionFares[index];
+    if (to !== undefined) return fares?.[to] ?? null;
+    const amounts = fares?.filter(Number.isFinite);
+    return amounts?.length ? Math.min(...amounts) : null;
+  }
+  if (pattern.weekdayFare != null) return weekend ? pattern.weekendFare : pattern.weekdayFare;
   return (holiday ? pattern.holidayFares?.[index] : null) ?? pattern.boardFares?.[index] ?? pattern.feed?.fullFare ?? null;
 }

@@ -10,7 +10,7 @@ import { graphFile, pool } from './sources.mjs';
 const gzipAsync = promisify(gzip);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const destination = join(root, 'dist');
-const modules = ['arrivals', 'build-data', 'geo', 'heap', 'hk-grid', 'journey-api', 'options', 'router', 'timetable', 'transit-metadata', 'walking'];
+const modules = ['arrivals', 'build-data', 'ferry-status', 'geo', 'heap', 'hk-grid', 'journey-api', 'options', 'router', 'timetable', 'transit-metadata', 'walking'];
 
 async function build() {
   const { data, calendar, readGeometry } = await loadNetwork(graphFile);
@@ -43,7 +43,7 @@ async function build() {
       return compressed.length;
     });
     delete data.geometryFile;
-    const network = await gzipAsync(JSON.stringify({ network: data, calendar: { days: calendar.days, holidays: [...calendar.holidays] } }));
+    const network = await gzipAsync(JSON.stringify({ network: data, calendar: { ...calendar, holidays: [...calendar.holidays] } }));
     await writeFile(join(pending, 'data', 'network.json.gz'), network);
     const total = geometrySizes.reduce((sum, size) => sum + size, network.length);
     if (total > 990_000_000) throw new Error('The routing data exceeds the GitHub Pages site size limit.');

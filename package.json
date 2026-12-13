@@ -8,6 +8,7 @@
     "setup": "node src/prepare.mjs",
     "build:pages": "node src/build-pages.mjs",
     "update-transit": "node src/mtr-bus.mjs",
+    "update-ferries": "node src/update-ferries.mjs",
     "test": "node --test",
     "benchmark": "node src/benchmark.mjs"
   }

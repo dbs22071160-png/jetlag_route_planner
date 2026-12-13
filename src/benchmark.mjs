@@ -4,7 +4,7 @@ import { loadRouter } from './snapshot.mjs';
 import { isHoliday, routingWait, timetable } from './timetable.mjs';
 
 const places = {
-  'Central Star Ferry Pier': [114.16020, 22.28927], 'Tsim Sha Tsui Star Ferry Pier': [114.16929, 22.29374],
+  'Central Star Ferry Pier': [114.161145, 22.286943], 'Tsim Sha Tsui Star Ferry Pier': [114.168635, 22.293762],
   'Hong Kong Cultural Centre': [114.17056, 22.29410], 'Kowloon Park': [114.17049, 22.30091],
   'Kennedy Town Station': [114.12867, 22.28107], 'Causeway Bay Station': [114.18445, 22.28003],
   'Sha Tin Station': [114.18703, 22.38255], 'Tai Wai Station': [114.17898, 22.37314],

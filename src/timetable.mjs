@@ -6,6 +6,10 @@ const localStamp = time => new Date(time + hongKong).toISOString().slice(0, 10).
 export const isHoliday = (calendar, time) => new Date(time + hongKong).getUTCDay() === 0 || calendar.holidays.has(localStamp(time));
 
 function timeOfDay(value) {
+  if (/^\d{1,2}:\d{2}:\d{2}$/.test(value ?? '')) {
+    const [hours, minutes, seconds] = value.split(':').map(Number);
+    return minutes < 60 && seconds < 60 ? (hours * 3600 + minutes * 60 + seconds) * 1000 : null;
+  }
   if (!/^\d{3,4}$/.test(value ?? '')) return null;
   const minutes = +value % 100;
   return minutes < 60 ? (Math.floor(+value / 100) * 60 + minutes) * minute : null;
@@ -16,7 +20,8 @@ function serviceGroups(bands, calendar) {
   let latest = 0;
   for (const [service, ranges] of Object.entries(bands)) {
     const days = calendar.days[service];
-    if (!days?.some(value => +value === 1) || !ranges) continue;
+    const rule = calendar.dateRules?.[service];
+    if (!ranges || (!days?.some(value => +value === 1) && !Object.values(rule?.exceptions ?? {}).some(Boolean))) continue;
     const times = [];
     for (const [from, band] of Object.entries(ranges)) {
       const start = timeOfDay(from);
@@ -29,9 +34,14 @@ function serviceGroups(bands, calendar) {
       for (let time = start; time < end; time += every) times.push(time);
       if (times.length) latest = Math.max(latest, times.at(-1));
     }
-    if (times.length) groups.push({ days, times });
+    if (times.length) groups.push({ days, times, rule });
   }
   return groups.length ? { groups, previousDays: Math.floor(latest / day), dates: new Map() } : null;
+}
+
+function runsOn({ days, rule }, date) {
+  if (!rule) return +days[date.holiday ? 0 : date.weekday] === 1;
+  return rule.exceptions[date.stamp] ?? (date.stamp >= rule.start && date.stamp <= rule.end && +days[date.weekday] === 1);
 }
 
 export function timetable(calendar) {
@@ -49,10 +59,11 @@ export function timetable(calendar) {
       const times = [];
       for (let i = -schedule.previousDays; i <= 1; i++) {
         const base = midnight + i * day;
-        if (!weekdays.has(base)) weekdays.set(base, isHoliday(calendar, base) ? 0 : new Date(base + hongKong).getUTCDay());
-        const weekday = weekdays.get(base);
+        if (!weekdays.has(base)) weekdays.set(base, { stamp: localStamp(base), holiday: isHoliday(calendar, base),
+          weekday: new Date(base + hongKong).getUTCDay() });
+        const date = weekdays.get(base);
         for (const group of schedule.groups) {
-          if (+group.days[weekday] === 1) for (const time of group.times) times.push(base + time);
+          if (runsOn(group, date)) for (const time of group.times) times.push(base + time);
         }
       }
       schedule.dates.set(midnight, times.sort((a, b) => a - b));

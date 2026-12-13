@@ -222,7 +222,7 @@ async function selected(state) {
   };
   const recent = await api(`/api/search?${new URLSearchParams({ q: text })}`);
   checkSelection();
-  const exact = recent.find(place => [place.name, place.zh, place.simplified].some(name => name?.toLowerCase() === text.toLowerCase()));
+  const exact = recent.find(place => [place.name, place.zh, place.simplified, ...(place.aliases ?? [])].some(name => name?.toLowerCase() === text.toLowerCase()));
   if (exact) { choose(state.id, exact); return state.place; }
   const choices = await api(`/api/search?${new URLSearchParams({ q: text, places: '1' })}`);
   checkSelection();
@@ -252,7 +252,8 @@ function swatch(element, { color, secondary }) {
 function serviceBadge(leg) {
   if (leg.mode === 'walk') return node('span', 'Walk', 'leg-badge walk');
   const style = transportStyle(leg);
-  const badge = node('span', [style.name, leg.service].filter(Boolean).join(' '), 'leg-badge');
+  const badge = node('span', leg.mode === 'ferry' ? style.name : [style.name, leg.service].filter(Boolean).join(' '),
+    leg.mode === 'ferry' ? 'leg-badge ferry' : 'leg-badge');
   swatch(badge, style);
   return badge;
 }
@@ -353,6 +354,7 @@ function showJourney(journey, destination, departureAt) {
     else {
       const instructions = [leg.operator, leg.headsign && `toward ${leg.headsign}`, `${leg.via.length - 1} stop${leg.via.length === 2 ? '' : 's'}`, leg.note].filter(Boolean);
       description.append(node('div', instructions.join(' · ')));
+      if (leg.mode === 'ferry' && !leg.line.length) description.append(node('div', 'The map shows the ferry’s piers. A sailing line is unavailable.'));
       const boarding = leg.boardAt && `${leg.arrivalKind === 'live' ? 'Board' : 'Estimated boarding'} ${journeyClock(leg.boardAt)} HKT · ${prettyTime(leg.waitMinutes)} wait`;
       if (leg.mayNotRun) description.append(node('div', 'The timetable lists no departure within three hours of reaching this stop.', 'route-warning'));
       description.append(node('div', boarding || 'Boarding time unavailable'), node('div', `${prettyTime(leg.minutes)} on board · ${fareText(leg.fare)}`));
@@ -433,6 +435,30 @@ $('map-home').addEventListener('click', () => map.fit());
 $('show-roads').addEventListener('change', event => { map.showRoads = event.target.checked; map.render(); });
 $('about').addEventListener('click', () => $('data-dialog').showModal());
 
+$('load-cross-boundary').addEventListener('click', async () => {
+  const button = $('load-cross-boundary');
+  const output = $('cross-boundary-results');
+  button.disabled = true;
+  output.textContent = 'Loading departures…';
+  try {
+    const rows = await api('/api/ferries/departures');
+    if (!rows.length) { output.textContent = 'No upcoming departures in the feed.'; return; }
+    const list = node('ul', undefined, 'ferry-departure-list');
+    for (const row of rows) {
+      const item = node('li');
+      item.append(node('strong', `${hktDate.format(row.time)} ${hkt.format(row.time)} HKT · ${row.destination}`),
+        node('div', [row.terminal, row.berth && `Berth ${row.berth}`, row.operator, row.status].filter(Boolean).join(' · ')));
+      list.append(item);
+    }
+    output.replaceChildren(list);
+  } catch {
+    output.textContent = 'The feed is unavailable here. Open the Marine Department departure board below.';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Refresh departures';
+  }
+});
+
 submit.disabled = true;
 api('/api/status').then(data => {
   ready = data.ready;
@@ -444,6 +470,10 @@ api('/api/status').then(data => {
   submit.disabled = false;
   const modes = Object.entries(data.stats).filter(([, count]) => count.usable).map(([mode]) => modeNames[mode]);
   $('coverage').textContent = `Snapshot prepared ${new Date(data.prepared).toLocaleDateString()}. Available modes: ${modes.join(', ')}.`;
+  if (data.stats.ferry?.routes) {
+    $('ferry-coverage').textContent = `Ferry coverage includes ${data.stats.ferry.routes} local route IDs and service variants.`;
+    $('ferry-coverage').hidden = false;
+  }
   if (data.sources?.walking) {
     $('walking-source').textContent = `Walking data from ${data.sources.walking}.`;
     $('walking-source').hidden = false;

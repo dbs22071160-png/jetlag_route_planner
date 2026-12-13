@@ -93,10 +93,18 @@
     <h2>Data &amp; coverage</h2>
     <p id="coverage">Loading coverage…</p>
     <p id="walking-source" hidden></p>
+    <p id="ferry-coverage" hidden></p>
     <p>Jetlag checks ride alignments against numbered road centrelines. A crossing or an overpass does not by itself count as travel along a Strategic Route.</p>
     <p>Total times include walking, riding and available waiting estimates. Plans for a chosen date use published timetables. Fares are estimated adult fares before interchange discounts.</p>
+    <details>
+      <summary>Cross-boundary ferry departures</summary>
+      <button type="button" class="refresh-arrivals" id="load-cross-boundary">Load departures</button>
+      <div id="cross-boundary-results" aria-live="polite"></div>
+      <p><a href="https://crossboundaryferryservices.mardep.gov.hk/en/" target="_blank" rel="noreferrer">Marine Department departure board</a></p>
+    </details>
     <ul>
       <li><a href="https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-geojson" target="_blank" rel="noreferrer">Transport Department route and stop data</a></li>
+      <li><a href="https://www.td.gov.hk/en/transport_in_hong_kong/public_transport/ferries/service_details/index.html" target="_blank" rel="noreferrer">Local ferry services</a> · <a href="https://data.gov.hk/en-data/dataset/hk-td-tis_11-pt-headway-en" target="_blank" rel="noreferrer">Ferry schedules</a></li>
       <li><a href="https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities/resource/3674185d-d5c2-4f60-98df-ad102e2949f6" target="_blank" rel="noreferrer">MTR Bus fares</a> · <a href="https://data.gov.hk/en-data/dataset/mtr-mtr_bus-mtr-bus-eta-data" target="_blank" rel="noreferrer">MTR Bus arrivals</a></li>
       <li><a href="https://data.gov.hk/en-data/dataset/hk-td-tis_15-road-network-v2" target="_blank" rel="noreferrer">Strategic Route centrelines</a></li>
       <li><a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-pedestrian-network" target="_blank" rel="noreferrer">Lands Department pedestrian network</a></li>

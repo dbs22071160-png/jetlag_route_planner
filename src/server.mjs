@@ -5,6 +5,7 @@ import { graphFile } from './sources.mjs';
 import { loadRouter } from './snapshot.mjs';
 import { ArrivalService } from './arrivals.mjs';
 import { placeSearch, planJourney, RequestError, routingStatus } from './journey-api.mjs';
+import { crossBoundaryDepartures } from './ferry-status.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']],
@@ -50,6 +51,9 @@ export function app(router, arrivals = new ArrivalService()) {
         respond(res, 200, await planJourney(router, plan, arrivals));
       } else if (pathname === '/api/search' && req.method === 'GET') {
         respond(res, 200, await search(url.searchParams));
+      } else if (pathname === '/api/ferries/departures' && req.method === 'GET') {
+        try { respond(res, 200, await crossBoundaryDepartures()); }
+        catch { respond(res, 502, { error: 'The Marine Department feed is unavailable.' }); }
       } else if (assets.has(pathname) && (req.method === 'GET' || req.method === 'HEAD')) {
         const [file, mime] = assets.get(pathname);
         const data = await readFile(new URL(file, root));

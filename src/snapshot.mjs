@@ -8,6 +8,7 @@ import { readRecord } from './shape-store.mjs';
 import { atomicWrite, readJSON } from './sources.mjs';
 import { attachTransitMetadata } from './transit-metadata.mjs';
 import { mtrBusFile } from './mtr-bus.mjs';
+import { installFerries } from './ferries.mjs';
 
 export async function saveNetwork(path, input, sources) {
   const directory = dirname(path);
@@ -50,9 +51,10 @@ export async function loadNetwork(path) {
     }
   };
   const raw = join(directory, 'raw');
-  const [mtrBus, bus, minibus, ferries, rail] = await Promise.all([optional(mtrBusFile(directory)),
+  const [mtrBus, bus, minibus, ferries, rail, ferryTimetables, ferryAlignments, ferryDetails] = await Promise.all([optional(mtrBusFile(directory)),
     optional(join(raw, 'JSON_BUS.json')), optional(join(raw, 'JSON_GMB.json')),
-    optional(join(raw, 'JSON_FERRY.json')), optional(join(raw, 'rail-services.json'))]);
+    optional(join(raw, 'JSON_FERRY.json')), optional(join(raw, 'rail-services.json')), optional(join(raw, 'ferry-timetables.json')),
+    optional(join(raw, 'ferry-alignments.json')), optional(join(raw, 'ferry-details.json'))]);
   if (mtrBus?.patterns?.length) {
     const offset = data.stops.length;
     data.stops.push(...mtrBus.stops);
@@ -73,6 +75,17 @@ export async function loadNetwork(path) {
       try { return readRecord(fd, offset, length); }
       finally { closeSync(fd); }
     };
+  }
+  if (ferries || ferryDetails || ferryTimetables?.groups?.length) {
+    const ids = new Set([...(ferries?.features ?? []), ...(ferryDetails?.features ?? [])]
+      .map(feature => String(feature.properties?.routeId)).filter(id => /^\d+$/.test(id)));
+    const waypoints = new Map(await Promise.all([...ids].map(async id => [id, await optional(join(raw, 'waypoints', `${id}.json`))])));
+    const ferryCalendar = installFerries(data, { feed: ferries, details: ferryDetails, directory: rail, timetables: ferryTimetables, waypoints,
+      mapped: ferryAlignments ?? {}, readGeometry });
+    if (ferryCalendar) {
+      Object.assign(calendar.days, ferryCalendar.days);
+      calendar.dateRules = ferryCalendar.dateRules;
+    }
   }
   return { data, calendar, readGeometry };
 }

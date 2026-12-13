@@ -211,6 +211,12 @@ def main():
         write_collection(out, osm_features(archive), 'OpenStreetMap pedestrian network')
     elif kind == 'mtr-bus':
         write_collection(out, mtr_bus_features(archive, config), 'OpenStreetMap MTR Bus routes')
+    elif kind == 'ferry-gtfs':
+        from ferry_gtfs import read_ferry_gtfs
+        read_ferry_gtfs(archive, out)
+    elif kind == 'ferry-xml':
+        from ferry_xml import ferry_xml_features
+        write_collection(out, ferry_xml_features(archive), 'Transport Department ferry routes, stops and fares (XML)')
     else:
         raise ValueError(f'Unexpected archive type {kind}')
 

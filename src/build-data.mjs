@@ -18,6 +18,7 @@ export function groupStops(features, mode) {
     const key = `${p.routeId}/${p.routeSeq}`;
     if (!groups.has(key)) groups.set(key, { mode, id: String(p.routeId), seq: String(p.routeSeq), operator: p.companyCode,
       service: mode === 'bus' || mode === 'minibus' ? p.routeNameE || p.routeNameC : '',
+      ...(mode === 'ferry' && { name: p.routeNameE || p.routeNameC, district: p.district }),
       fullFare: p.fullFare == null || p.fullFare === '' || !Number.isFinite(+p.fullFare) || +p.fullFare < 0 ? null : +p.fullFare,
       minutes: Number(p.journeyTime), note: ['N', 'NT'].includes(p.serviceMode) ? 'Night service' :
         Number(p.specialType) % 2 === 1 || p.serviceMode === 'T' ? 'Runs at selected times' : '', stops: [] });
@@ -48,7 +49,8 @@ export function compile({ roads, walking, services }, storeGeometry) {
     const key = `${mode}:${stop.id ?? stop.name}:${stop.point.map(n => n.toFixed(6)).join(',')}`;
     if (!lookup.has(key)) {
       lookup.set(key, stops.length);
-      stops.push({ name: stop.name, zh: stop.zh, simplified: stop.simplified, mode, point: stop.point });
+      stops.push({ name: stop.name, zh: stop.zh, simplified: stop.simplified, mode, point: stop.point,
+        ...(stop.aliases && { aliases: stop.aliases }) });
     }
     return lookup.get(key);
   };
@@ -64,15 +66,20 @@ export function compile({ roads, walking, services }, storeGeometry) {
         if (matched && (!best || matched.score < best.score)) best = { ...matched, shape };
       }
     }
-    if (!best) { stat.unmatched++; continue; }
+    // An official ferry stop sequence is routable even where no sailing alignment is published.
+    // The stop distances estimate timing only. Keep the map geometry empty for those legs.
+    if (!best && !(mode === 'ferry' && service.stopOnly)) { stat.unmatched++; continue; }
+    const offsets = best?.offsets ?? measure(ordered.map(stop => stop.point)).offsets;
+    const travelled = offsets.at(-1) - offsets[0];
+    if (!(travelled > 0)) { stat.unmatched++; continue; }
     stat.imported++;
+    if (!best) stat.withoutAlignment = (stat.withoutAlignment ?? 0) + 1;
     const legs = [];
     const times = [0];
-    const travelled = best.offsets.at(-1) - best.offsets[0];
     const minutes = service.minutes > 0 ? service.minutes : travelled / speed[mode] + 0.2 * (ordered.length - 1);
     for (let i = 1; i < ordered.length; i++) {
-      legs.push(clip(best.shape, best.offsets[i - 1], best.offsets[i]));
-      times.push((best.offsets[i] - best.offsets[0]) / travelled * minutes);
+      legs.push(best ? clip(best.shape, offsets[i - 1], offsets[i]) : []);
+      times.push(service.times?.[i] ?? ((offsets[i] - offsets[0]) / travelled * minutes));
     }
     const blocked = legs.map(() => false);
     if (roadModes.has(mode)) {
@@ -94,10 +101,16 @@ export function compile({ roads, walking, services }, storeGeometry) {
         stat.usable++;
         const safeLegs = legs.slice(start, end);
         const feed = service.id ? { id: service.id, seq: service.seq, first: section[0].order, fullFare: service.fullFare ?? null } : undefined;
-        const arrivalRefs = service.mode === 'mtrBus' ? section.map(stop => stop.etaId ? [{ co: 'lrtfeeder', route: service.service, stop: stop.etaId }] : []) : undefined;
+        const arrivalRefs = service.mode === 'mtrBus' ? section.map(stop => stop.etaId ? [{ co: 'lrtfeeder', route: service.service, stop: stop.etaId }] : [])
+          : service.arrivalRefs?.slice(start, end + 1);
+        const offsets = times.slice(start, end + 1);
         patterns.push({ mode, feed, arrivalRefs, service: service.service, operator: service.operator, headsign: service.headsign, note: service.note,
           stops: section.map(stop => stopId(mode, stop)), pickup: section.map(stop => stop.pickup),
-          dropoff: section.map(stop => stop.dropoff), times: times.slice(start, end + 1), ...(storeGeometry ? { geometry: storeGeometry(safeLegs) } : { legs: safeLegs }) });
+          dropoff: section.map(stop => stop.dropoff), times: offsets,
+          ...(service.schedule && { schedule: { bands: service.schedule, offsets } }),
+          ...(service.sectionFares && { sectionFares: service.sectionFares }),
+          ...(service.weekdayFare != null && { weekdayFare: service.weekdayFare, weekendFare: service.weekendFare }),
+          ...(best && storeGeometry ? { geometry: storeGeometry(safeLegs) } : { legs: safeLegs }) });
       }
       start = end + 1;
     }

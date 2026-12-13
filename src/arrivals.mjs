@@ -1,5 +1,5 @@
 import { compareOptions } from './options.mjs';
-import { departureWindow, minute, timetable } from './timetable.mjs';
+import { departureWindow, hongKong, minute, timetable } from './timetable.mjs';
 
 const scheduledMark = /schedul|time.?table|預定|預計班次/i;
 
@@ -12,6 +12,9 @@ function query(ref) {
   if (ref.co === 'gmb') return { url: `https://data.etagmb.gov.hk/eta/route-stop/${[ref.routeId, ref.bound, ref.seq].map(encodeURIComponent).join('/')}` };
   if (ref.co === 'lrtfeeder') return { url: 'https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule',
     body: JSON.stringify({ language: 'en', routeName: ref.route }) };
+  if (ref.co === 'hkkf') return { url: `https://www.hkkfeta.com/opendata/eta/${encodeURIComponent(ref.routeId)}/${encodeURIComponent(ref.bound)}/` };
+  if (ref.co === 'sunferry') return { url: `https://www.sunferry.com.hk/eta/?route=${route}` };
+  if (ref.co === 'fortuneferry') return { url: `https://www.hongkongwatertaxi.com.hk/eta/?route=${route}` };
   return null;
 }
 
@@ -19,8 +22,33 @@ const dateTime = input => typeof input === 'string' && input ? Date.parse(input)
 const flag = value => String(value) === '1';
 const fromRow = (time, scheduled) => ({ time, kind: scheduled ? 'scheduled' : 'live' });
 
+function ferryDeparture(clock, stamp) {
+  if (typeof clock !== 'string' || !/^\d{2}:\d{2}(:\d{2})?$/.test(clock) || !Number.isFinite(stamp)) return NaN;
+  const day = new Date(stamp + hongKong).toISOString().slice(0, 10);
+  return Date.parse(`${day}T${clock}+08:00`);
+}
+
 export function providerArrivals(ref, payload, fetchedAt) {
   if (!payload) return [];
+  if (ref.co === 'hkkf') {
+    // The live ETA describes arrival at the destination. The sailing's session is its scheduled departure.
+    return (Array.isArray(payload.data) ? payload.data : []).filter(row => +row.route_id === +ref.routeId && row.direction === ref.bound)
+      .map(row => fromRow(ferryDeparture(row.session_time, dateTime(`${row.date}T00:00:00+08:00`)), true))
+      .filter(row => Number.isFinite(row.time));
+  }
+  if (ref.co === 'sunferry' || ref.co === 'fortuneferry') {
+    return (Array.isArray(payload.data) ? payload.data : []).flatMap(row => {
+      const generated = dateTime(payload.generated_timestamp);
+      const parsed = dateTime(row.eta);
+      let eta = Number.isFinite(parsed) ? parsed : ferryDeparture(row.eta, generated);
+      if (Number.isFinite(generated) && eta < generated - 12 * 60 * minute) eta += 24 * 60 * minute;
+      const reference = Number.isFinite(eta) ? eta : generated;
+      if (!Number.isFinite(reference) || Math.abs(reference - fetchedAt) > 24 * 60 * minute) return [];
+      let time = ferryDeparture(row.depart_time, reference);
+      if (Number.isFinite(eta) && time > eta) time -= 24 * 60 * minute;
+      return Number.isFinite(time) ? [fromRow(time, true)] : [];
+    });
+  }
   if (ref.co === 'kmb' || ref.co === 'ctb') {
     return (payload.data ?? []).filter(r => String(r.route).toUpperCase() === String(ref.route).toUpperCase() &&
       (ref.bound === 'O' || ref.bound === 'I' ? r.dir === ref.bound : true) && +r.seq === +ref.seq &&

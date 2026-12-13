@@ -118,7 +118,8 @@ export class JourneyMap {
   }
 
   fit() {
-    const points = [...this.pins.filter(Boolean).map(value => value.point), ...this.legs.flatMap(leg => leg.line)];
+    const points = [...this.pins.filter(Boolean).map(value => value.point),
+      ...this.legs.flatMap(leg => leg.mode === 'ferry' && !leg.line.length ? leg.via.map(pier => pier.point) : leg.line)];
     if (points.length < 2) {
       this.center = points[0] ?? defaultPoint;
       this.zoom = points.length ? 14 : (this.width > 760 ? 12 : 11);
@@ -213,8 +214,18 @@ export class JourneyMap {
     for (const [i, leg] of this.legs.entries()) {
       const walk = leg.mode === 'walk';
       const focus = this.focus === i;
-      if (leg.line.length < 2) continue;
       const style = walk ? { color: this.walkColor } : transportStyle(leg);
+      if (leg.mode === 'ferry' && !leg.line.length) {
+        ctx.globalAlpha = this.focus >= 0 && !focus ? 0.35 : 1;
+        ctx.fillStyle = style.color;
+        ctx.strokeStyle = '#111d2a'; ctx.lineWidth = 2;
+        for (const pier of leg.via) {
+          const [x, y] = screen(pier.point);
+          ctx.beginPath(); ctx.arc(x, y, focus ? 8 : 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (leg.line.length < 2) continue;
       ctx.globalAlpha = this.focus >= 0 && !focus ? 0.35 : 1;
       path(leg.line);
       ctx.lineWidth = focus ? 10 : 8;

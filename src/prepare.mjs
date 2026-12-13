@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { getRail, getSpatial, getStops, getTransitShapes, getTramWays, getWaypoints, graphFile, pool } from './sources.mjs';
+import { getFerryAlignments, getFerryDetails, getFerryTimetables, getRail, getSpatial, getStops, getTransitShapes, getTramWays, getWaypoints, graphFile, pool } from './sources.mjs';
 import { groupStops, lineFeatures } from './build-data.mjs';
 import { geometryLines, stitch } from './geo.mjs';
 import { saveNetwork } from './snapshot.mjs';
@@ -72,6 +72,9 @@ async function prepare() {
 
   console.log('Reading supplemental MTR Bus, railway, tram and ferry alignments…');
   const mtrBus = supplement('MTR Bus', () => updateMtrBus(roads));
+  const ferryTimetables = supplement('Ferry timetables', getFerryTimetables);
+  const ferryAlignments = supplement('Mapped ferry alignments', getFerryAlignments);
+  const ferryDetails = supplement('Ferry route and pier details', getFerryDetails);
   const [ferry, tram, peak, rail, osm] = await Promise.all([
     supplement('Ferry stop feed', () => getStops('FERRY')), supplement('Tram stop feed', () => getStops('TRAM')),
     supplement('Peak Tram stop feed', () => getStops('PTRAM')), supplement('Rail routes', getRail), supplement('Tram geometry', getTramWays)
@@ -95,7 +98,7 @@ async function prepare() {
   console.log('Matching stops to alignments and excluding Strategic Route sections…');
   const sources = { roads: roadData.source, walking: walkData.source, bus: bus.source, minibus: minibus.source };
   const network = await saveNetwork(graphFile, { roads, walking, services }, sources);
-  await mtrBus;
+  await Promise.all([mtrBus, ferryTimetables, ferryAlignments, ferryDetails]);
   console.table(network.stats);
   console.log(`Wrote ${network.patterns.length} safe service sections and ${network.stops.length} stops in ${Math.round((performance.now() - began) / 1000)}s.`);
 }

@@ -17,6 +17,7 @@ const modes = {
 };
 
 export function transportStyle({ mode, operator }) {
+  if (mode === 'ferry' && operator && operator !== 'FERRY') return { ...modes.ferry, name: operator };
   if (mode !== 'bus') return modes[mode] ?? modes.bus;
   const operators = (operator ?? '').toUpperCase().split('+').map(code => buses[code === 'NWFB' ? 'CTB' : code]).filter(Boolean);
   const [first, second] = operators;

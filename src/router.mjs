@@ -71,8 +71,8 @@ export class Router {
   plan({ start, end, access, egress, transfers }) {
     const began = performance.now();
     const finish = result => ({ ...result, computationMs: Math.round((performance.now() - began) * 10) / 10 });
-    const startSnap = this.foot.snap(start.point);
-    const endSnap = this.foot.snap(end.point);
+    const startSnap = this.foot.endpoint(start.point);
+    const endSnap = this.foot.endpoint(end.point);
     if (!startSnap || !endSnap) return finish({ reason: 'outside-walking-network' });
     const first = this.foot.reachable(startSnap, access * METRES_PER_MINUTE);
     const last = this.foot.reachable(endSnap, egress * METRES_PER_MINUTE);
@@ -112,7 +112,7 @@ export class Router {
   planOptions({ start, end, access, egress, transfers }, settings = {}) {
     const began = performance.now();
     const finish = result => ({ ...result, computationMs: Math.round((performance.now() - began) * 10) / 10 });
-    const startSnap = this.foot.snap(start.point), endSnap = this.foot.snap(end.point);
+    const startSnap = this.foot.endpoint(start.point), endSnap = this.foot.endpoint(end.point);
     if (!startSnap || !endSnap) return finish({ reason: 'outside-walking-network' });
     const first = this.foot.reachable(startSnap, access * METRES_PER_MINUTE);
     const last = this.foot.reachable(endSnap, egress * METRES_PER_MINUTE);
@@ -122,10 +122,10 @@ export class Router {
       { sort: 'time', limit: 10, holiday: false, workLimitMs: 3000, ...settings, began }, METRES_PER_MINUTE);
     if (result.reason) return finish(result);
     return finish({ limited: result.limited, options: result.candidates.map(candidate =>
-      this.reconstruct(candidate, start, end, startSnap, endSnap, settings.holiday, true, settings.deferGeometry)) });
+      this.reconstruct(candidate, start, end, startSnap, endSnap, settings.holiday, true, settings.deferGeometry, settings.weekend)) });
   }
 
-  reconstruct(best, start, end, startSnap, endSnap, holiday = false, details = false, deferGeometry = false) {
+  reconstruct(best, start, end, startSnap, endSnap, holiday = false, details = false, deferGeometry = false, weekend = holiday) {
     const stop = id => this.stops[id];
     const walk = (from, to, a, b, metres, kind) => {
       const route = this.foot.walk(a, metres + 0.001, null, b);
@@ -142,7 +142,7 @@ export class Router {
         : { line: rideLine(pattern.legs ?? this.readGeometry(pattern.geometry), from, to) };
       legs.push({ mode: pattern.mode, service: pattern.service, operator: pattern.operator, headsign: pattern.headsign,
         from: via[0], to: via.at(-1), via, ...geometry, minutes: pattern.times[to] - pattern.times[from], note: pattern.note,
-        ...(details && { arrivalRefs: pattern.arrivalRefs?.[from], fare: fareAt(pattern, from, holiday),
+        ...(details && { arrivalRefs: pattern.arrivalRefs?.[from], fare: fareAt(pattern, from, holiday, to, weekend),
           schedule: pattern.schedule ? { bands: pattern.schedule.bands, offset: pattern.schedule.offsets[from] } : undefined }) });
       const transfer = previous.previous;
       legs.push(walk(transfer ? stop(previous.from) : start, stop(firstStop),
