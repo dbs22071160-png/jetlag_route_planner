@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { graphFile } from './sources.mjs';
 import { loadRouter } from './snapshot.mjs';
-import { isHoliday, minute, timetable } from './timetable.mjs';
+import { isHoliday, routingWait, timetable } from './timetable.mjs';
 
 const places = {
   'Central Star Ferry Pier': [114.16020, 22.28927], 'Tsim Sha Tsui Star Ferry Pier': [114.16929, 22.29374],
@@ -26,12 +26,7 @@ try {
     for (const [access, egress, transfers] of [[8, 8, [6, 6]], [15, 15, [12, 12, 12, 12]]]) {
       const start = locations[from], end = locations[to];
       const now = Date.now();
-      const forecast = timetable(router.calendar, now);
-      const wait = (pattern, index, elapsed) => {
-        const ready = now + elapsed * minute;
-        const board = forecast(pattern.schedule?.bands, pattern.schedule?.offsets[index], ready);
-        return board == null ? (pattern.note ? 9 : 5) : (board - ready) / minute;
-      };
+      const wait = routingWait(timetable(router.calendar), now);
       const result = router.planOptions({ start, end, access, egress, transfers }, { wait, holiday: isHoliday(router.calendar, now), limit: 10 });
       results.push({ query: `${index + 1} ${start.name} to ${end.name}`, maxChanges: transfers.length,
         elapsedMs: result.computationMs, result: result.reason ? (result.limited ? 'search limit' : result.reason) : `${result.options.length} routes${result.limited ? ' (limited)' : ''}` });

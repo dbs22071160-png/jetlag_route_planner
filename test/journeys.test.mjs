@@ -3,6 +3,7 @@ import test from 'node:test';
 import { ArrivalService, addTiming, providerArrivals } from '../src/arrivals.mjs';
 import { compile } from '../src/build-data.mjs';
 import { unproject } from '../src/geo.mjs';
+import { planJourney } from '../src/journey-api.mjs';
 import { createMtrBusServices } from '../src/mtr-bus.mjs';
 import { Router } from '../src/router.mjs';
 import { app } from '../src/server.mjs';
@@ -46,8 +47,9 @@ test('does not change to another vehicle on the same service and honors the inte
 test('counts both waits and uses the first catchable bus at each boarding point', () => {
   const result = addTiming({ legs: [{ mode: 'walk', minutes: 5 }, { mode: 'bus', minutes: 10, arrivalRefs: ['first'] },
     { mode: 'walk', minutes: 3 }, { mode: 'mtrBus', minutes: 4, arrivalRefs: ['connection'] }, { mode: 'walk', minutes: 2 }] },
-    now, calendar, ref => (ref === 'first' ? [2, 8] : [19, 24]).map(t => ({ time: now + t * minute, kind: 'live' })));
+    now, calendar, ref => (ref === 'first' ? [26, 8, 2, 8, 14, 20] : [19, 24]).map(t => ({ time: now + t * minute, kind: 'live' })));
   assert.equal(result.legs[1].nextArrivalAt, now + 2 * minute);
+  assert.deepEqual(result.legs[1].arrivals.map(row => row.time), [8, 14, 20].map(t => now + t * minute));
   assert.equal(result.legs[1].boardAt, now + 8 * minute);
   assert.equal(result.legs[3].boardAt, now + 24 * minute);
   assert.deepEqual([result.minutes, result.waiting, result.unknownWaits], [30, 6, 0]);
@@ -58,8 +60,76 @@ test('reports a lower bound when the operator and the timetable have no usable d
   assert.equal(plan.minutes, 8);
   assert.equal(plan.unknownWaits, 1);
   assert.equal(plan.legs[0].waitMinutes, null);
+  assert.deepEqual(plan.legs[0].arrivals, []);
+  assert.equal(plan.legs[0].mayNotRun, false);
   assert.equal(scheduledBoarding({ bands: { every: { 1000: ['1100', '600'] } }, offset: 4 }, now + 6 * minute, calendar), now + 14 * minute);
   assert.equal(isHoliday(calendar, Date.parse('2026-12-13T10:00:00+08:00')), true);
+});
+
+test('ranks weekday services lower on weekends and uses the requested Hong Kong time', async () => {
+  const planner = createRouter([checkpoints('WEEKDAY', 1, 1, [A, B]), checkpoints('DAILY', 6, 5, [A, B])]);
+  planner.calendar = { ...calendar, days: { ...calendar.days, weekdays: [0, 1, 1, 1, 1, 1, 0] } };
+  for (const pattern of planner.patterns) {
+    const day = pattern.service === 'WEEKDAY' ? 'weekdays' : 'every';
+    pattern.schedule = { bands: { [day]: { '1000': ['1100', '600'] } }, offsets: pattern.times };
+  }
+  const arrivals = new ArrivalService();
+  for (const departure of ['2026-12-12T10:00', '2026-12-13T10:00']) {
+    const result = await planJourney(planner, { ...request, departure, sort: 'fare' }, arrivals);
+    assert.equal(result.departureAt, Date.parse(`${departure}+08:00`));
+    assert.equal(result.scheduledOnly, true);
+    assert.deepEqual(result.options.map(boarded), [['DAILY'], ['WEEKDAY']]);
+    assert.equal(result.options[1].unavailable, 1);
+    assert.equal(result.options[1].legs[1].mayNotRun, true);
+    assert.deepEqual(result.options[1].legs[1].arrivals, []);
+  }
+  const monday = await planJourney(planner, { ...request, departure: '2026-12-14T10:00', sort: 'fare' }, arrivals);
+  assert.deepEqual(monday.options.map(boarded), [['WEEKDAY'], ['DAILY']]);
+  assert.deepEqual(monday.options[0].legs[1].arrivals.map(({ time, kind }) => [time - monday.departureAt, kind]),
+    [0, 10, 20].map(t => [t * minute, 'scheduled']));
+  await assert.rejects(planJourney(planner, { ...request, departure: '2026-02-30T10:00' }, arrivals), { status: 400 });
+});
+
+test('checks the service day at the transfer and keeps after-midnight departures on their original service day', () => {
+  const days = { ...calendar, days: { ...calendar.days, weekdays: [0, 1, 1, 1, 1, 1, 0] } };
+  const friday = Date.parse('2026-12-11T23:50:00+08:00');
+  const access = { mode: 'walk', minutes: 25 };
+  const ride = { mode: 'bus', minutes: 10 };
+  const overnight = addTiming({ legs: [access, { ...ride, schedule: { bands: { weekdays: { '2420': null } }, offset: 0 } }] }, friday, days, () => []);
+  assert.equal(overnight.legs[1].boardAt, Date.parse('2026-12-12T00:20:00+08:00'));
+  assert.equal(overnight.unavailable, 0);
+  const missed = addTiming({ legs: [access, { ...ride, schedule: { bands: { weekdays: { '2355': null } }, offset: 0 } }] }, friday, days, () => []);
+  assert.equal(missed.unavailable, 1);
+  assert.deepEqual(missed.legs[1].arrivals, []);
+});
+
+test('continues past unavailable direct services when ranking by interchanges', async () => {
+  const direct = Array.from({ length: 5 }, (_, i) => checkpoints(`D${i}`, 1, 1, [A, B]));
+  const planner = createRouter([...direct, checkpoints('FIRST', 5, 2, [A, X]), checkpoints('SECOND', 5, 2, [X, B])]);
+  planner.calendar = { ...calendar, days: { ...calendar.days, weekdays: [0, 1, 1, 1, 1, 1, 0] } };
+  for (const pattern of planner.patterns) {
+    const day = pattern.service.startsWith('D') ? 'weekdays' : 'every';
+    pattern.schedule = { bands: { [day]: { '1000': ['1100', '600'] } }, offsets: pattern.times };
+  }
+  const result = await planJourney(planner, { ...request, departure: '2026-12-13T10:00', sort: 'transfers' }, new ArrivalService());
+  assert.equal(result.options.length, 5);
+  assert.deepEqual(boarded(result.options[0]), ['FIRST', 'SECOND']);
+  assert.equal(result.options[0].unavailable, 0);
+  assert.ok(result.options.slice(1).every(option => option.changes === 0 && option.unavailable === 1));
+});
+
+test('fills a short live arrival list with later scheduled arrivals and skips live lookups for a chosen departure', async () => {
+  const ref = { co: 'kmb', stop: 'X', route: '1' };
+  const leg = { mode: 'bus', minutes: 5, arrivalRefs: [ref], schedule: { bands: { every: { '1000': ['1100', '600'] } }, offset: 0 } };
+  const journey = { legs: [leg], changes: 0, walked: 0 };
+  const live = addTiming(journey, now, calendar, () => [{ time: now + 7 * minute, kind: 'live' }]);
+  assert.deepEqual(live.legs[0].arrivals.map(({ time, kind }) => [(time - now) / minute, kind]),
+    [[7, 'live'], [10, 'scheduled'], [20, 'scheduled']]);
+  let requests = 0;
+  const scheduled = await new ArrivalService().estimate([journey], { now, departureAt: now + 30 * minute, scheduledOnly: true, sort: 'time', calendar,
+    fetcher: async () => { requests++; return Response.json({}); } });
+  assert.equal(requests, 0);
+  assert.equal(scheduled[0].legs[0].boardAt, now + 30 * minute);
 });
 
 test('uses the official MTR Bus stop identifier, arrival or departure seconds and scheduled flag', async () => {

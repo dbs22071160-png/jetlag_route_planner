@@ -1,6 +1,5 @@
 import { compareOptions } from './options.mjs';
-
-import { minute, timetable } from './timetable.mjs';
+import { departureWindow, minute, timetable } from './timetable.mjs';
 
 const scheduledMark = /schedul|time.?table|預定|預計班次/i;
 
@@ -52,27 +51,35 @@ export function providerArrivals(ref, payload, fetchedAt) {
   return [];
 }
 
-export function addTiming(journey, now, calendar, lookup, departures = timetable(calendar, now)) {
-  let clock = now, waiting = 0, riding = 0, walking = 0, unknownWaits = 0;
+export function addTiming(journey, departureAt, calendar, lookup, departures = timetable(calendar)) {
+  let clock = departureAt, waiting = 0, riding = 0, walking = 0, unknownWaits = 0, unavailable = 0;
   const legs = journey.legs.map(leg => {
     if (leg.mode === 'walk') { clock += leg.minutes * minute; walking += leg.minutes; return leg; }
     const { arrivalRefs, schedule, ...ride } = leg;
-    const predictions = (arrivalRefs ?? []).flatMap(ref => lookup(ref)).filter(item => Number.isFinite(item.time) && item.time >= now)
-      .sort((a, b) => a.time - b.time);
+    const predictions = (arrivalRefs ?? []).flatMap(ref => lookup(ref)).filter(item => Number.isFinite(item.time) && item.time >= departureAt)
+      .sort((a, b) => a.time - b.time || Number(b.kind === 'live') - Number(a.kind === 'live'));
     const readyAt = clock;
     const nextArrival = predictions[0];
-    const catchable = predictions.find(item => item.time >= clock);
-    const fromSchedule = catchable ? null : departures(schedule?.bands, schedule?.offset, clock);
-    const boarding = catchable ?? (fromSchedule != null ? { time: fromSchedule, kind: 'scheduled' } : null);
+    const arrivals = predictions.filter(({ time }, i) => time >= readyAt && time !== predictions[i - 1]?.time).slice(0, 3);
+    const scheduleReady = arrivals.length ? arrivals.at(-1).time + 1 : readyAt;
+    const fromSchedule = arrivals.length < 3 ? departures(schedule?.bands, schedule?.offset, scheduleReady) : undefined;
+    const mayNotRun = !arrivals.length && fromSchedule === null;
+    if (mayNotRun) unavailable++;
+    for (let time = fromSchedule; time != null && time <= readyAt + departureWindow;) {
+      arrivals.push({ time, kind: 'scheduled' });
+      if (arrivals.length === 3) break;
+      time = departures(schedule?.bands, schedule?.offset, time + 1);
+    }
+    const boarding = arrivals[0];
     const waitMinutes = boarding ? (boarding.time - clock) / minute : null;
     if (waitMinutes === null) unknownWaits++;
     else { waiting += waitMinutes; clock = boarding.time; }
     riding += ride.minutes;
     clock += ride.minutes * minute;
-    return { ...ride, readyAt, nextArrivalAt: nextArrival?.time, nextArrivalKind: nextArrival?.kind,
+    return { ...ride, readyAt, arrivals, mayNotRun, nextArrivalAt: nextArrival?.time, nextArrivalKind: nextArrival?.kind,
       boardAt: boarding?.time, arrivalKind: boarding?.kind, waitMinutes };
   });
-  return { ...journey, legs, minutes: walking + waiting + riding, waiting, riding, walking, unknownWaits, arrivalAt: clock };
+  return { ...journey, legs, minutes: walking + waiting + riding, waiting, riding, walking, unknownWaits, unavailable, arrivalAt: clock };
 }
 
 export class ArrivalService {
@@ -99,10 +106,13 @@ export class ArrivalService {
     return response;
   }
 
-  async estimate(journeys, { now, sort, calendar, deadline = 1300, fetcher } = {}) {
+  async estimate(journeys, { now, departureAt = now, scheduledOnly = false, sort, calendar,
+    departures = timetable(calendar), deadline = 1300, fetcher } = {}) {
     const refs = new Map();
-    for (const journey of journeys) for (const leg of journey.legs) for (const ref of leg.arrivalRefs ?? []) {
-      refs.set(JSON.stringify(ref), ref);
+    if (!scheduledOnly) {
+      for (const journey of journeys) for (const leg of journey.legs) for (const ref of leg.arrivalRefs ?? []) {
+        refs.set(JSON.stringify(ref), ref);
+      }
     }
     const results = new Map();
     if (refs.size) {
@@ -120,8 +130,7 @@ export class ArrivalService {
         }
       }));
     }
-    const departures = timetable(calendar, now);
-    return journeys.map(journey => addTiming(journey, now, calendar, ref => results.get(JSON.stringify(ref)) ?? [], departures))
+    return journeys.map(journey => addTiming(journey, departureAt, calendar, ref => results.get(JSON.stringify(ref)) ?? [], departures))
       .sort((a, b) => compareOptions({ ...a, total: a.minutes + a.unknownWaits * 5 }, { ...b, total: b.minutes + b.unknownWaits * 5 }, sort)).slice(0, 5);
   }
 }

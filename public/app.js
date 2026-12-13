@@ -1,5 +1,6 @@
 import { JourneyMap } from './map.js';
 import { api, staticSite } from './api.js';
+import { transportStyle } from './transit.js';
 
 const $ = id => document.getElementById(id);
 const modeNames = { bus: 'Bus', mtrBus: 'MTR Bus', minibus: 'Minibus', mtr: 'MTR', lightRail: 'Light Rail', ferry: 'Ferry', tram: 'Tram', peak: 'Peak Tram' };
@@ -7,6 +8,8 @@ const walkNames = { access: 'Walk to first stop', transfer: 'Walk to next servic
 const notice = $('notice');
 const results = $('results');
 const submit = $('submit');
+const departureMode = $('departure-mode');
+const departureInput = $('departure-time');
 const fields = ['start', 'end'];
 let picking = null;
 let busy = false;
@@ -57,6 +60,7 @@ function close(state) {
 function clearJourney() {
   routeVersion++;
   map.legs = [];
+  updateMapKey([]);
   map.focus = -1;
   results.hidden = true;
   hasResults = false;
@@ -194,6 +198,18 @@ $('changes').addEventListener('change', updateWalkInputs);
 updateWalkInputs();
 $('walk-fields').addEventListener('input', clearJourney);
 $('changes').addEventListener('change', clearJourney);
+function updateDepartureInput() {
+  const scheduled = departureMode.value === 'scheduled';
+  $('departure-fields').hidden = !scheduled;
+  departureInput.disabled = !scheduled;
+  if (scheduled && !departureInput.value) departureInput.value = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 16);
+}
+departureMode.addEventListener('change', () => {
+  updateDepartureInput();
+  clearJourney();
+});
+departureInput.addEventListener('input', clearJourney);
+updateDepartureInput();
 
 async function selected(state) {
   if (state.place) return state.place;
@@ -224,32 +240,67 @@ function prettyTime(minutes) {
 
 const fareText = price => price == null ? 'Fare unavailable' : `HK$${price.toFixed(2)}`;
 const hkt = new Intl.DateTimeFormat('en-HK', { timeZone: 'Asia/Hong_Kong', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const serviceName = leg => [modeNames[leg.mode], leg.service].filter(Boolean).join(' ');
+const hktDate = new Intl.DateTimeFormat('en-HK', { timeZone: 'Asia/Hong_Kong', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const changeText = count => count === 0 ? 'Direct' : `${count} interchange${count === 1 ? '' : 's'}`;
 const journeyTime = journey => `${journey.unknownWaits ? 'At least ' : ''}${prettyTime(journey.minutes)}`;
+const serviceWarning = 'Some services may not run at this time.';
+
+function swatch(element, { color, secondary }) {
+  element.style.setProperty('--service-swatch', secondary ? `linear-gradient(90deg, ${color} 50%, ${secondary} 50%)` : color);
+}
+
+function serviceBadge(leg) {
+  if (leg.mode === 'walk') return node('span', 'Walk', 'leg-badge walk');
+  const style = transportStyle(leg);
+  const badge = node('span', [style.name, leg.service].filter(Boolean).join(' '), 'leg-badge');
+  swatch(badge, style);
+  return badge;
+}
+
+function updateMapKey(legs) {
+  const key = $('map-key');
+  for (const item of key.querySelectorAll('.key-transit')) item.remove();
+  const styles = new Map(legs.filter(leg => leg.mode !== 'walk').map(leg => {
+    const style = transportStyle(leg);
+    return [style.name, style];
+  }));
+  for (const [name, style] of styles) {
+    const item = node('span', undefined, 'key-transit');
+    const marker = node('i');
+    swatch(marker, style);
+    item.append(marker, name);
+    key.append(item);
+  }
+}
 
 function showOptions(result) {
   const title = node('div', undefined, 'options-header');
-  const refresh = node('button', 'Refresh arrivals', 'refresh-arrivals');
-  refresh.type = 'button';
-  refresh.addEventListener('click', () => $('planner').requestSubmit());
   const heading = node('div');
   heading.append(node('h2', `${result.options.length} route option${result.options.length === 1 ? '' : 's'}`),
-    node('p', `Checked at ${hkt.format(result.computedAt)} HKT`));
-  title.append(heading, refresh);
+    node('p', result.scheduledOnly ? `Depart ${hktDate.format(result.departureAt)} at ${hkt.format(result.departureAt)} HKT`
+      : `Checked at ${hkt.format(result.computedAt)} HKT`));
+  title.append(heading);
+  if (!result.scheduledOnly) {
+    const refresh = node('button', 'Refresh arrivals', 'refresh-arrivals');
+    refresh.type = 'button';
+    refresh.addEventListener('click', () => $('planner').requestSubmit());
+    title.append(refresh);
+  }
   const choices = node('div', undefined, 'route-options');
   const detail = node('div');
   const buttons = [];
   const choose = (option, index) => {
     selectedOption = option.signature;
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
-    showJourney(option, detail);
+    showJourney(option, detail, result.departureAt ?? result.computedAt);
   };
   result.options.forEach((option, index) => {
     const button = node('button', undefined, 'route-option');
     button.type = 'button';
-    const trips = option.legs.filter(leg => leg.mode !== 'walk').map(serviceName).join(' · ');
-    button.append(node('strong', trips), node('span', `${journeyTime(option)} · ${fareText(option.fare)} · ${changeText(option.changes)}`));
+    const trips = node('span', undefined, 'route-services');
+    trips.append(...option.legs.filter(leg => leg.mode !== 'walk').map(serviceBadge));
+    button.append(trips, node('span', `${journeyTime(option)} · ${fareText(option.fare)} · ${changeText(option.changes)}`, 'route-stat'));
+    if (option.unavailable) button.append(node('span', serviceWarning, 'route-warning'));
     button.addEventListener('click', () => choose(option, index));
     choices.append(button);
     buttons.push(button);
@@ -262,13 +313,20 @@ function showOptions(result) {
   choose(result.options[index], index);
 }
 
-function showJourney(journey, destination) {
+function showJourney(journey, destination, departureAt) {
   map.focus = -1;
+  const departureDay = hktDate.format(departureAt);
+  const journeyClock = value => {
+    const day = hktDate.format(value);
+    const time = hkt.format(value);
+    return day === departureDay ? time : `${day} ${time}`;
+  };
   const summary = node('div', undefined, 'result-head');
   const title = node('div');
   title.append(node('h2', journeyTime(journey)), node('p', `${prettyTime(journey.walking)} walk · ${prettyTime(journey.riding)} ride · ${prettyTime(journey.waiting)} known wait`));
   if (journey.unknownWaits) title.append(node('p', `Waiting time unavailable at ${journey.unknownWaits === 1 ? 'one boarding stop' : `${journey.unknownWaits} boarding stops`}.`));
-  else title.append(node('p', `Estimated arrival ${hkt.format(journey.arrivalAt)} HKT`));
+  else title.append(node('p', `Estimated arrival ${journeyClock(journey.arrivalAt)} HKT`));
+  if (journey.unavailable) title.append(node('p', serviceWarning, 'route-warning'));
   summary.append(title, node('small', fareText(journey.fare)));
   const list = node('ol', undefined, 'legs');
   journey.legs.forEach((leg, index) => {
@@ -276,22 +334,27 @@ function showJourney(journey, destination) {
     const item = node('li');
     const details = node('details');
     const label = node('summary');
-    const badge = walking ? 'Walk' : serviceName(leg);
     const target = node('span', walking ? walkNames[leg.kind] : leg.to.name);
-    if (!walking) {
-      const arrival = leg.nextArrivalAt ? `${leg.nextArrivalKind === 'live' ? 'Live' : 'Scheduled'} ${hkt.format(leg.nextArrivalAt)}` : 'Arrival unavailable';
-      target.append(node('small', arrival, 'leg-arrival'));
+    if (leg.arrivals?.length) {
+      const arrivals = node('span', undefined, 'leg-arrivals');
+      arrivals.setAttribute('aria-label', 'Next arrivals you can board');
+      for (const { time, kind } of leg.arrivals) {
+        const entry = node('time', `${journeyClock(time)} ${kind}`, 'leg-arrival');
+        entry.dateTime = new Date(time).toISOString();
+        arrivals.append(entry);
+      }
+      target.append(arrivals);
     }
-    label.append(node('span', badge, `leg-badge${walking ? ' walk' : ''}`), target, node('time', prettyTime(leg.minutes + (leg.waitMinutes ?? 0))));
+    if (leg.mayNotRun) target.append(node('small', 'May not run at this time', 'route-warning'));
+    label.append(serviceBadge(leg), target, node('time', prettyTime(leg.minutes + (leg.waitMinutes ?? 0))));
     const description = node('div', undefined, 'leg-detail');
     description.append(node('div', `From ${leg.from.name}`), node('div', `To ${leg.to.name}`));
     if (walking) description.append(node('div', `${Math.round(leg.metres)} m`));
     else {
       const instructions = [leg.operator, leg.headsign && `toward ${leg.headsign}`, `${leg.via.length - 1} stop${leg.via.length === 2 ? '' : 's'}`, leg.note].filter(Boolean);
       description.append(node('div', instructions.join(' · ')));
-      const current = leg.nextArrivalAt && `${leg.nextArrivalKind === 'live' ? 'Live next arrival' : 'Next scheduled arrival'} ${hkt.format(leg.nextArrivalAt)} HKT`;
-      const boarding = leg.boardAt && `${leg.arrivalKind === 'live' ? 'Board' : 'Estimated boarding'} ${hkt.format(leg.boardAt)} HKT · ${prettyTime(leg.waitMinutes)} wait`;
-      if (current) description.append(node('div', current, 'arrival-badge'));
+      const boarding = leg.boardAt && `${leg.arrivalKind === 'live' ? 'Board' : 'Estimated boarding'} ${journeyClock(leg.boardAt)} HKT · ${prettyTime(leg.waitMinutes)} wait`;
+      if (leg.mayNotRun) description.append(node('div', 'The timetable lists no departure within three hours of reaching this stop.', 'route-warning'));
       description.append(node('div', boarding || 'Boarding time unavailable'), node('div', `${prettyTime(leg.minutes)} on board · ${fareText(leg.fare)}`));
       if (leg.via.length > 2) {
         const via = node('ol');
@@ -309,6 +372,7 @@ function showJourney(journey, destination) {
   });
   destination.replaceChildren(summary, list);
   map.legs = journey.legs;
+  updateMapKey(journey.legs);
   map.fit();
 }
 
@@ -329,6 +393,8 @@ $('planner').addEventListener('submit', async event => {
     invalid.reportValidity();
     return;
   }
+  if (!departureInput.reportValidity()) return;
+  const departure = departureInput.disabled ? undefined : departureInput.value;
   busy = true;
   submit.disabled = true;
   const refresh = hasResults;
@@ -338,12 +404,12 @@ $('planner').addEventListener('submit', async event => {
   try {
     const start = await selected(states.start);
     const end = await selected(states.end);
-    if (states.start.place !== start || states.end.place !== end) return;
+    if (states.start.place !== start || states.end.place !== end || departure !== (departureInput.disabled ? undefined : departureInput.value)) return;
     version = routeVersion;
     const [access, egress, ...transfers] = [...$('walk-fields').querySelectorAll('input')].map(input => input.valueAsNumber);
     const selectedSort = $('ranking').value;
     const journey = await api('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ start, end, access, egress, transfers, sort: selectedSort }) });
+      body: JSON.stringify({ start, end, access, egress, transfers, sort: selectedSort, departure }) });
     if (version !== routeVersion) return;
     if ($('ranking').value !== selectedSort) {
       queueMicrotask(() => $('planner').requestSubmit());

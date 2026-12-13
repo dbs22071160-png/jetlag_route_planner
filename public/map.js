@@ -1,3 +1,5 @@
+import { transportStyle } from './transit.js';
+
 const tileSize = 256;
 const defaultPoint = [114.143, 22.350];
 const labelPoints = [
@@ -20,6 +22,9 @@ export class JourneyMap {
   constructor(canvas, pick) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
+    const colors = getComputedStyle(canvas);
+    this.roadColor = colors.getPropertyValue('--strategic-road').trim();
+    this.walkColor = colors.getPropertyValue('--walking-route').trim();
     this.pick = pick;
     this.center = defaultPoint;
     this.zoom = 11;
@@ -199,9 +204,9 @@ export class JourneyMap {
       });
     };
     if (this.showRoads) {
-      ctx.strokeStyle = '#ed866a';
-      ctx.lineWidth = this.zoom < 13 ? 1.45 : 2.6;
-      ctx.globalAlpha = this.zoom < 13 ? 0.70 : 0.82;
+      ctx.strokeStyle = this.roadColor;
+      ctx.lineWidth = this.zoom < 13 ? 2 : 3.4;
+      ctx.globalAlpha = this.zoom < 13 ? 0.87 : 0.97;
       for (const { line } of this.roads) { path(line); ctx.stroke(); }
       ctx.globalAlpha = 1;
     }
@@ -209,6 +214,7 @@ export class JourneyMap {
       const walk = leg.mode === 'walk';
       const focus = this.focus === i;
       if (leg.line.length < 2) continue;
+      const style = walk ? { color: this.walkColor } : transportStyle(leg);
       ctx.globalAlpha = this.focus >= 0 && !focus ? 0.35 : 1;
       path(leg.line);
       ctx.lineWidth = focus ? 10 : 8;
@@ -216,13 +222,18 @@ export class JourneyMap {
       ctx.stroke();
       if (walk) ctx.setLineDash([3, 5]);
       ctx.lineWidth = focus ? 6 : walk ? 3 : 4.5;
-      ctx.strokeStyle = walk ? '#a8d6f4' : '#d6fa65';
+      ctx.strokeStyle = style.color;
       ctx.stroke();
+      if (style.secondary) {
+        ctx.setLineDash([8, 12]);
+        ctx.strokeStyle = style.secondary;
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
       if (!walk && this.zoom >= 13) {
         for (const stop of leg.via.slice(1, -1)) {
           const [x, y] = screen(stop.point);
-          ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fillStyle = '#26381a'; ctx.fill();
+          ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fillStyle = '#17202b'; ctx.fill();
         }
       }
       ctx.globalAlpha = 1;

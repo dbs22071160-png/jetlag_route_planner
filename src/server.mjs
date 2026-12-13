@@ -8,7 +8,7 @@ import { placeSearch, planJourney, RequestError, routingStatus } from './journey
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']],
-  ...['style.css', 'app.js', 'map.js', 'api.js'].flatMap(file => {
+  ...['style.css', 'app.js', 'map.js', 'api.js', 'transit.js'].flatMap(file => {
     const asset = [`public/${file}`, file.endsWith('.css') ? 'text/css' : 'text/javascript'];
     return [[`/public/${file}`, asset], [`/${file}`, asset]];
   })

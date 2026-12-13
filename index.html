@@ -51,6 +51,12 @@
           <label class="transfer-limit ranking" for="ranking"><span>Rank routes by</span><span class="select"><select id="ranking">
             <option value="time">Fastest</option><option value="fare">Lowest fare</option><option value="transfers">Fewest interchanges</option><option value="walk">Least walking</option>
           </select></span></label>
+          <label class="transfer-limit departure" for="departure-mode"><span>Departure</span><span class="select"><select id="departure-mode">
+            <option value="now">Leave now</option><option value="scheduled">Choose date and time</option>
+          </select></span></label>
+          <label class="departure-time" for="departure-time" id="departure-fields" hidden>
+            <span>Hong Kong time</span><input id="departure-time" type="datetime-local" required disabled>
+          </label>
           <details open>
             <summary>Walking limits <small>minutes per leg</small></summary>
             <div class="walk-fields" id="walk-fields">
@@ -77,7 +83,7 @@
         <button type="button" id="map-home" aria-label="Fit journey or reset map" title="Fit journey or reset map"><i class="crosshair" aria-hidden="true"></i></button>
       </div>
       <div class="map-footer">
-        <div class="map-key" aria-label="Map legend"><span><i class="key-strategy"></i>Excluded road</span><span><i class="key-ride"></i>Transit</span><span><i class="key-walk"></i>Walk</span></div>
+        <div class="map-key" id="map-key" aria-label="Map legend"><span><i class="key-strategy"></i>Strategic roads</span><span><i class="key-walk"></i>Walk</span></div>
         <span class="attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></span>
       </div>
     </section>
@@ -88,7 +94,7 @@
     <p id="coverage">Loading coverage…</p>
     <p id="walking-source" hidden></p>
     <p>Jetlag checks ride alignments against numbered road centrelines. A crossing or an overpass does not by itself count as travel along a Strategic Route.</p>
-    <p>Total times include walking, riding and available waiting estimates. Fares are estimated adult fares before interchange discounts. Operator feeds may report scheduled times or no prediction for a stop.</p>
+    <p>Total times include walking, riding and available waiting estimates. Plans for a chosen date use published timetables. Fares are estimated adult fares before interchange discounts.</p>
     <ul>
       <li><a href="https://data.gov.hk/en-data/dataset/hk-td-tis_23-routes-fares-geojson" target="_blank" rel="noreferrer">Transport Department route and stop data</a></li>
       <li><a href="https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities/resource/3674185d-d5c2-4f60-98df-ad102e2949f6" target="_blank" rel="noreferrer">MTR Bus fares</a> · <a href="https://data.gov.hk/en-data/dataset/mtr-mtr_bus-mtr-bus-eta-data" target="_blank" rel="noreferrer">MTR Bus arrivals</a></li>

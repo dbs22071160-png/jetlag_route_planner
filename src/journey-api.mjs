@@ -2,7 +2,7 @@ import { insideHK } from './geo.mjs';
 import { hkGrid } from './hk-grid.mjs';
 import { rankings } from './options.mjs';
 import { MAX_TRANSFERS, MAX_WALK } from './router.mjs';
-import { isHoliday, minute, timetable } from './timetable.mjs';
+import { hongKong, isHoliday, routingWait, timetable } from './timetable.mjs';
 
 export class RequestError extends Error {
   constructor(status, message) {
@@ -24,6 +24,14 @@ function validPlan({ start, end, access, egress, transfers }) {
     && transfers.length <= MAX_TRANSFERS && transfers.every(limit);
 }
 
+function parseDeparture(value) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+    const time = Date.parse(`${value}:00+08:00`);
+    if (Number.isFinite(time) && new Date(time + hongKong).toISOString().slice(0, 16) === value) return time;
+  }
+  throw new RequestError(400, 'Choose a valid departure date and time in Hong Kong.');
+}
+
 export function routingStatus(router) {
   if (!router) return { ready: false };
   const { prepared, stats, sources } = router.data;
@@ -35,17 +43,15 @@ export async function planJourney(router, plan, arrivals, { deferGeometry = fals
   const sort = plan.sort ?? 'time';
   if (!rankings.includes(sort)) throw new RequestError(400, 'Unknown route ranking.');
   const now = Date.now();
+  const scheduledOnly = plan.departure !== undefined;
+  const departureAt = scheduledOnly ? parseDeparture(plan.departure) : now;
   const calendar = router.calendar ?? { days: {}, holidays: new Set() };
-  const departures = timetable(calendar, now);
-  const wait = (pattern, index, elapsed) => {
-    const reach = now + elapsed * minute;
-    const next = departures(pattern.schedule?.bands, pattern.schedule?.offsets[index], reach);
-    return next == null ? (pattern.note ? 9 : 5) : (next - reach) / minute;
-  };
-  const found = router.planOptions(plan, { sort, wait, deferGeometry, holiday: isHoliday(calendar, now), limit: sort === 'time' ? 10 : 5 });
+  const departures = timetable(calendar);
+  const wait = routingWait(departures, departureAt);
+  const found = router.planOptions(plan, { sort, wait, deferGeometry, holiday: isHoliday(calendar, departureAt), limit: sort === 'time' ? 10 : 5 });
   if (found.reason) return found.limited ? { ...found, reason: 'search-limited' } : found;
-  const options = await arrivals.estimate(found.options, { now, sort, calendar });
-  return { options, sort, computedAt: now, computationMs: found.computationMs, limited: found.limited };
+  const options = await arrivals.estimate(found.options, { now, departureAt, scheduledOnly, sort, calendar, departures });
+  return { options, sort, departureAt, scheduledOnly, computedAt: now, computationMs: found.computationMs, limited: found.limited };
 }
 
 export function placeSearch(stops) {

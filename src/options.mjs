@@ -5,6 +5,8 @@ const known = (a, b) => a === b ? 0 : a == null ? 1 : b == null ? -1 : a - b;
 const fareSum = (a, b) => a == null || b == null ? null : a + b;
 
 export function compareOptions(a, b, sort) {
+  const availability = (a.unavailable ?? 0) - (b.unavailable ?? 0);
+  if (availability) return availability;
   if (sort === 'fare') return known(a.fare, b.fare) || a.total - b.total || a.changes - b.changes || a.walked - b.walked;
   if (sort === 'transfers') return a.changes - b.changes || a.total - b.total || a.walked - b.walked || known(a.fare, b.fare);
   if (sort === 'walk') return a.walked - b.walked || a.total - b.total || a.changes - b.changes || known(a.fare, b.fare);
@@ -93,7 +95,7 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
   let boardings = new Map();
   for (const [id, distance] of first) {
     if (router.boardable[id].length) boardings.set(id, [{ total: distance / metresPerMinute, walked: distance,
-      fare: 0, signature: '', changes: 0, distance, stop: id }]);
+      fare: 0, signature: '', changes: 0, unavailable: 0, distance, stop: id }]);
   }
   if (!boardings.size) return { reason: 'no-origin-stop' };
   let limited = false;
@@ -129,15 +131,16 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
         if (!pattern.pickup[i] || i + 1 === pattern.stops.length) continue;
         for (const board of boardings.get(stop) ?? []) {
           if (sameService(identity, board.previous?.identity) || `${board.signature}|`.includes(`|${identity.key}|`)) continue;
-          const expectedWait = wait?.(pattern, i, board.total) ?? 0;
-          remember(onBoard, { from: i, total: board.total + expectedWait - rideTime, walked: board.walked, changes: round,
+          const expectedWait = wait ? wait(pattern, i, board.total) : 0;
+          const unavailable = board.unavailable + (expectedWait === null ? 1 : 0);
+          remember(onBoard, { from: i, total: board.total + (expectedWait ?? 0) - rideTime, walked: board.walked, changes: round, unavailable,
             fare: fareSum(board.fare, fareAt(pattern, i, holiday)), previous: board, identity,
             signature: `${board.signature}|${identity.key}` }, labelLimit, compare);
         }
       }
       if (!timeRemaining() && best.length) { limited = true; break; }
     }
-    if (limited || final || (sort === 'transfers' && best.length >= limit)) break;
+    if (limited || final || (sort === 'transfers' && best.length >= limit && !best.at(-1).unavailable)) break;
 
     // Check end-reaching services first, then expand the pedestrian transfer links for later rounds.
     const max = transfers[round] * metresPerMinute;
@@ -151,7 +154,7 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
         for (const label of labels) {
           const total = label.total + distance / metresPerMinute;
           const value = { total, walked: label.walked + distance, fare: label.fare,
-            changes: round + 1, distance, stop, previous: label, from: id, signature: label.signature };
+            changes: round + 1, unavailable: label.unavailable, distance, stop, previous: label, from: id, signature: label.signature };
           if (!cutoff || compare(value, cutoff) <= 0) remember(atStop(boardings, stop), value, labelLimit, compare);
         }
       }

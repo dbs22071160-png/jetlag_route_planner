@@ -1,53 +1,85 @@
 export const minute = 60000;
 const day = 24 * 60 * minute;
 export const hongKong = 8 * 60 * minute;
+export const departureWindow = 180 * minute;
 const localStamp = time => new Date(time + hongKong).toISOString().slice(0, 10).replaceAll('-', '');
 export const isHoliday = (calendar, time) => new Date(time + hongKong).getUTCDay() === 0 || calendar.holidays.has(localStamp(time));
 
 function timeOfDay(value) {
   if (!/^\d{3,4}$/.test(value ?? '')) return null;
-  return (Math.floor(+value / 100) * 60 + (+value % 100)) * minute;
+  const minutes = +value % 100;
+  return minutes < 60 ? (Math.floor(+value / 100) * 60 + minutes) * minute : null;
 }
 
-export function timetable(calendar, now) {
-  const cache = new WeakMap();
-  const midnight = Math.floor((now + hongKong) / day) * day - hongKong;
-  const serviceDates = [midnight - day, midnight, midnight + day].map(base => ({ base,
-    weekday: isHoliday(calendar, base) ? 0 : new Date(base + hongKong).getUTCDay() }));
+function serviceGroups(bands, calendar) {
+  const groups = [];
+  let latest = 0;
+  for (const [service, ranges] of Object.entries(bands)) {
+    const days = calendar.days[service];
+    if (!days?.some(value => +value === 1) || !ranges) continue;
+    const times = [];
+    for (const [from, band] of Object.entries(ranges)) {
+      const start = timeOfDay(from);
+      if (start == null) continue;
+      if (band == null) { times.push(start); latest = Math.max(latest, start); continue; }
+      let end = timeOfDay(band[0]);
+      const every = Number(band[1]) * 1000;
+      if (end == null || !Number.isFinite(every) || every < 30000) continue;
+      if (end < start) end += Math.ceil((start - end) / day) * day;
+      for (let time = start; time < end; time += every) times.push(time);
+      if (times.length) latest = Math.max(latest, times.at(-1));
+    }
+    if (times.length) groups.push({ days, times });
+  }
+  return groups.length ? { groups, previousDays: Math.floor(latest / day), dates: new Map() } : null;
+}
 
+export function timetable(calendar) {
+  const cache = new WeakMap();
+  const weekdays = new Map();
   return (bands, offset, ready) => {
-    if (!bands) return null;
-    if (!cache.has(bands)) {
-      const departures = [];
-      for (const { base, weekday } of serviceDates) {
-        for (const [service, ranges] of Object.entries(bands)) {
-          if (+calendar.days[service]?.[weekday] !== 1) continue;
-          for (const [from, band] of Object.entries(ranges)) {
-            const start = timeOfDay(from);
-            if (start == null) continue;
-            if (!band) { departures.push(base + start); continue; }
-            const end = timeOfDay(band[0]), every = Number(band[1]) * 1000;
-            if (end == null || !(every >= 30000)) continue;
-            for (let time = start; time < end + (end < start ? day : 0); time += every) departures.push(base + time);
-          }
+    if (!bands) return undefined;
+    if (!cache.has(bands)) cache.set(bands, serviceGroups(bands, calendar));
+    const schedule = cache.get(bands);
+    if (!schedule) return undefined;
+    const shift = (offset ?? 0) * minute;
+    const cutoff = ready - shift;
+    const midnight = Math.floor((cutoff + hongKong) / day) * day - hongKong;
+    if (!schedule.dates.has(midnight)) {
+      const times = [];
+      for (let i = -schedule.previousDays; i <= 1; i++) {
+        const base = midnight + i * day;
+        if (!weekdays.has(base)) weekdays.set(base, isHoliday(calendar, base) ? 0 : new Date(base + hongKong).getUTCDay());
+        const weekday = weekdays.get(base);
+        for (const group of schedule.groups) {
+          if (+group.days[weekday] === 1) for (const time of group.times) times.push(base + time);
         }
       }
-      departures.sort((a, b) => a - b);
-      cache.set(bands, departures);
+      schedule.dates.set(midnight, times.sort((a, b) => a - b));
     }
-    const times = cache.get(bands);
-    const shift = (offset ?? 0) * minute;
+    const times = schedule.dates.get(midnight);
     let lo = 0, hi = times.length;
     while (lo < hi) {
       const at = (lo + hi) >>> 1;
-      if (times[at] + shift < ready) lo = at + 1;
+      if (times[at] < cutoff) lo = at + 1;
       else hi = at;
     }
     const next = times[lo] + shift;
-    return next - ready <= 180 * minute ? next : null;
+    // Undefined means no timetable. Null means the timetable has no departure in range.
+    return next - ready <= departureWindow ? next : null;
+  };
+}
+
+export function routingWait(departures, departureAt) {
+  return (pattern, index, elapsed) => {
+    const ready = departureAt + elapsed * minute;
+    const next = departures(pattern.schedule?.bands, pattern.schedule?.offsets[index], ready);
+    if (next === null) return null;
+    if (next === undefined) return pattern.note ? 9 : 5;
+    return (next - ready) / minute;
   };
 }
 
 export function scheduledBoarding(schedule, ready, calendar) {
-  return timetable(calendar, ready)(schedule?.bands, schedule?.offset, ready);
+  return timetable(calendar)(schedule?.bands, schedule?.offset, ready) ?? null;
 }
