@@ -1,6 +1,6 @@
 import { JourneyMap } from './map.js';
 import { api, staticSite } from './api.js';
-import { transportStyle } from './transit.js';
+import { journeyLegStyles } from './transit.js';
 
 const $ = id => document.getElementById(id);
 const modeNames = { bus: 'Bus', mtrBus: 'MTR Bus', minibus: 'Minibus', mtr: 'MTR', lightRail: 'Light Rail', ferry: 'Ferry', tram: 'Tram', peak: 'Peak Tram' };
@@ -249,29 +249,29 @@ function swatch(element, { color, secondary }) {
   element.style.setProperty('--service-swatch', secondary ? `linear-gradient(90deg, ${color} 50%, ${secondary} 50%)` : color);
 }
 
-function serviceBadge(leg) {
-  if (leg.mode === 'walk') return node('span', 'Walk', 'leg-badge walk');
-  const style = transportStyle(leg);
-  const badge = node('span', leg.mode === 'ferry' ? style.name : [style.name, leg.service].filter(Boolean).join(' '),
+function legName(leg, style) {
+  return [style.name, leg.mode !== 'ferry' && leg.service].filter(Boolean).join(' ');
+}
+
+function serviceBadge(leg, style) {
+  const badge = node('span', legName(leg, style),
     leg.mode === 'ferry' ? 'leg-badge ferry' : 'leg-badge');
   swatch(badge, style);
   return badge;
 }
 
-function updateMapKey(legs) {
+function updateMapKey(legs, styles) {
   const key = $('map-key');
   for (const item of key.querySelectorAll('.key-transit')) item.remove();
-  const styles = new Map(legs.filter(leg => leg.mode !== 'walk').map(leg => {
-    const style = transportStyle(leg);
-    return [style.name, style];
-  }));
-  for (const [name, style] of styles) {
+  legs.forEach((leg, index) => {
+    if (leg.mode === 'walk') return;
+    const style = styles[index];
     const item = node('span', undefined, 'key-transit');
     const marker = node('i');
     swatch(marker, style);
-    item.append(marker, name);
+    item.append(marker, legName(leg, style));
     key.append(item);
-  }
+  });
 }
 
 function showOptions(result) {
@@ -290,16 +290,17 @@ function showOptions(result) {
   const choices = node('div', undefined, 'route-options');
   const detail = node('div');
   const buttons = [];
+  const styles = result.options.map(option => journeyLegStyles(option.legs));
   const choose = (option, index) => {
     selectedOption = option.signature;
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
-    showJourney(option, detail, result.departureAt ?? result.computedAt);
+    showJourney(option, styles[index], detail, result.departureAt ?? result.computedAt);
   };
   result.options.forEach((option, index) => {
     const button = node('button', undefined, 'route-option');
     button.type = 'button';
     const trips = node('span', undefined, 'route-services');
-    trips.append(...option.legs.filter(leg => leg.mode !== 'walk').map(serviceBadge));
+    trips.append(...option.legs.flatMap((leg, i) => leg.mode === 'walk' ? [] : [serviceBadge(leg, styles[index][i])]));
     button.append(trips, node('span', `${journeyTime(option)} · ${fareText(option.fare)} · ${changeText(option.changes)}`, 'route-stat'));
     if (option.unavailable) button.append(node('span', serviceWarning, 'route-warning'));
     button.addEventListener('click', () => choose(option, index));
@@ -314,7 +315,7 @@ function showOptions(result) {
   choose(result.options[index], index);
 }
 
-function showJourney(journey, destination, departureAt) {
+function showJourney(journey, styles, destination, departureAt) {
   map.focus = -1;
   const departureDay = hktDate.format(departureAt);
   const journeyClock = value => {
@@ -347,7 +348,7 @@ function showJourney(journey, destination, departureAt) {
       target.append(arrivals);
     }
     if (leg.mayNotRun) target.append(node('small', 'May not run at this time', 'route-warning'));
-    label.append(serviceBadge(leg), target, node('time', prettyTime(leg.minutes + (leg.waitMinutes ?? 0))));
+    label.append(serviceBadge(leg, styles[index]), target, node('time', prettyTime(leg.minutes + (leg.waitMinutes ?? 0))));
     const description = node('div', undefined, 'leg-detail');
     description.append(node('div', `From ${leg.from.name}`), node('div', `To ${leg.to.name}`));
     if (walking) description.append(node('div', `${Math.round(leg.metres)} m`));
@@ -373,8 +374,8 @@ function showJourney(journey, destination, departureAt) {
     item.append(details); list.append(item);
   });
   destination.replaceChildren(summary, list);
-  map.legs = journey.legs;
-  updateMapKey(journey.legs);
+  map.legs = journey.legs.map((leg, index) => ({ ...leg, style: styles[index] }));
+  updateMapKey(journey.legs, styles);
   map.fit();
 }
 

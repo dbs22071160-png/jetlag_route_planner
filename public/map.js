@@ -214,7 +214,7 @@ export class JourneyMap {
     for (const [i, leg] of this.legs.entries()) {
       const walk = leg.mode === 'walk';
       const focus = this.focus === i;
-      const style = walk ? { color: this.walkColor } : transportStyle(leg);
+      const style = leg.style ?? (walk ? { color: this.walkColor } : transportStyle(leg));
       if (leg.mode === 'ferry' && !leg.line.length) {
         ctx.globalAlpha = this.focus >= 0 && !focus ? 0.35 : 1;
         ctx.fillStyle = style.color;
