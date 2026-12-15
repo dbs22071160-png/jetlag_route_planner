@@ -19,7 +19,27 @@ The static site searches stop names locally and supports map pins and coordinate
 
 ### Host the shared game for GitHub Pages
 
-Run Jetlag's Node server on a host with persistent disk and an HTTPS URL. For a Pages deployment the server can run only the game API, since the published Sandbox runs the route planner in a browser worker. [GitHub Pages hosting](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages)
+Run Jetlag's Node API on an HTTPS host. The shared database can be a local SQLite file on a persistent disk or a hosted Turso database. For Pages, the server can run only the game API since Sandbox runs the route planner in a browser worker. [GitHub Pages hosting](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages)
+
+#### Free Render web service with Turso
+
+1. Create a database named `jetlag` on Turso's Free plan. Choose the SQLite/libSQL engine and a region close to the Render service. Copy the database URL and generate a database token with write access. The Turso CLI can also create it with `turso db create jetlag`, get its URL with `turso db show jetlag --url`, and issue the token with `turso db tokens create jetlag`. [Turso pricing](https://turso.tech/pricing) · [Turso HTTP setup](https://docs.turso.tech/sdk/http/reference)
+2. In your existing Render **Free Web Service**, set **Build Command** to `npm install`, **Start Command** to `npm start`, and **Health Check Path** to `/api/game/state`. [Render web services](https://render.com/docs/web-services)
+3. Set the environment variables below in Render. Keep the database token and game secret in Render's environment settings. Save the changes and deploy the latest `main` commit.
+
+| Render environment variable | Value |
+| --- | --- |
+| `NODE_VERSION` | `22.x` |
+| `JETLAG_GAME_ONLY` | `1` |
+| `JETLAG_HOST` | `0.0.0.0` |
+| `JETLAG_PAGES_ORIGIN` | Your Pages origin, for example `https://dbs22071160-png.github.io` |
+| `JETLAG_GAME_SECRET` | Keep the existing value, or generate one with `openssl rand -hex 32` when starting a new game database |
+| `TURSO_DATABASE_URL` | The database URL from Turso. Jetlag accepts `libsql://` and `https://` URLs. |
+| `TURSO_AUTH_TOKEN` | The database token from Turso |
+
+Jetlag uses Turso when these two `TURSO_` variables are set. Remove the old `JETLAG_GAME_DATABASE=/var/data/game.sqlite` setting from a free Render service. The deploy log should say `Live game connected to Turso.` and `/api/game/state` on the Render URL should return JSON. Turso stores the teams and claims across Render restarts. Render's Free service can take about a minute to wake after 15 minutes of inactivity. [Render Free service limits](https://render.com/docs/free)
+
+#### A host with a persistent disk
 
 | Backend environment variable | Value |
 | --- | --- |
@@ -29,7 +49,11 @@ Run Jetlag's Node server on a host with persistent disk and an HTTPS URL. For a 
 | `JETLAG_PAGES_ORIGIN` | The Pages origin, for example `https://dbs22071160-png.github.io` |
 | `JETLAG_GAME_SECRET` | A long random secret kept on the backend. Keep the value with backups so existing team passwords continue to work after restoring the database. |
 
-Start the service with `npm start`. In the GitHub repository under **Settings → Secrets and variables → Actions → Variables**, set `JETLAG_GAME_API` to the backend's HTTPS origin and rerun **Deploy Jetlag to GitHub Pages**. The Pages build can serve Sandbox on its own while you set up the backend. Existing teams and claims that were saved in a single browser predate shared accounts. Create shared accounts and confirm any claims you want to carry forward.
+Start the service with `npm start`.
+
+#### Connect the backend to Pages
+
+In the GitHub repository under **Settings → Secrets and variables → Actions → Variables**, set `JETLAG_GAME_API` to the backend's HTTPS origin, such as `https://your-service.onrender.com`, and rerun **Deploy Jetlag to GitHub Pages** from `main`. Create a team and confirm a claim in Live game. Verify that it appears in an incognito window while Live game is visible. A newly created Turso database starts with an empty board.
 
 ## Run locally
 

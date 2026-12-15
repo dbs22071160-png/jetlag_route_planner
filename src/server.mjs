@@ -7,7 +7,7 @@ import { loadRouter } from './snapshot.mjs';
 import { ArrivalService } from './arrivals.mjs';
 import { placeSearch, planJourney, RequestError, routingStatus } from './journey-api.mjs';
 import { crossBoundaryDepartures } from './ferry-status.mjs';
-import { openGameStore } from './game-store.mjs';
+import { openGameStore, openTursoGameStore } from './game-store.mjs';
 import { DistrictIndex } from './districts.mjs';
 
 const assets = new Map([
@@ -49,8 +49,8 @@ async function gameRequest(req, res, path, game, pagesOrigin) {
     return res.end();
   }
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
-  if (path === '/api/game/state' && req.method === 'GET') return respond(res, 200, game.state(token));
-  if (path === '/api/game/logout' && req.method === 'POST') return respond(res, 200, game.logout(token));
+  if (path === '/api/game/state' && req.method === 'GET') return respond(res, 200, await game.state(token));
+  if (path === '/api/game/logout' && req.method === 'POST') return respond(res, 200, await game.logout(token));
   const authenticate = path === '/api/game/register' || path === '/api/game/login';
   const claim = path === '/api/game/claim' && req.method === 'PUT';
   if (!(authenticate && req.method === 'POST') && !claim) throw new RequestError(404, 'Unknown game request.');
@@ -60,7 +60,7 @@ async function gameRequest(req, res, path, game, pagesOrigin) {
     input = await body(req);
     if (Array.isArray(input)) throw new Error('Expected an object');
   } catch { throw new RequestError(400, 'Invalid game request.'); }
-  if (claim) return respond(res, 200, game.claim(token, input));
+  if (claim) return respond(res, 200, await game.claim(token, input));
   const address = req.socket.remoteAddress ?? 'local';
   if (path === '/api/game/register') return respond(res, 201, await game.register(input, address));
   return respond(res, 200, await game.login(input, address));
@@ -116,10 +116,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log('Route data unavailable. Run npm run setup and restart the server.');
     }
   }
-  const districts = new DistrictIndex(JSON.parse(await readFile(new URL('../public/game-map.json', import.meta.url), 'utf8')));
-  const database = resolve(process.env.JETLAG_GAME_DATABASE ?? fileURLToPath(new URL('../data/game.sqlite', import.meta.url)));
-  await mkdir(dirname(database), { recursive: true });
-  const game = openGameStore(database, districts.features.map(feature => feature.name), { pepper: process.env.JETLAG_GAME_SECRET });
+  const districts = new DistrictIndex(JSON.parse(await readFile(new URL('../public/game-map.json', import.meta.url), 'utf8')))
+    .features.map(feature => feature.name);
+  const options = { pepper: process.env.JETLAG_GAME_SECRET };
+  let game;
+  if (process.env.TURSO_DATABASE_URL || process.env.TURSO_AUTH_TOKEN) {
+    game = await openTursoGameStore({ url: process.env.TURSO_DATABASE_URL, token: process.env.TURSO_AUTH_TOKEN }, districts, options);
+    console.log('Live game connected to Turso.');
+  } else {
+    const database = resolve(process.env.JETLAG_GAME_DATABASE ?? fileURLToPath(new URL('../data/game.sqlite', import.meta.url)));
+    await mkdir(dirname(database), { recursive: true });
+    game = openGameStore(database, districts, options);
+  }
   const pagesOrigin = process.env.JETLAG_PAGES_ORIGIN ? new URL(process.env.JETLAG_PAGES_ORIGIN).origin : undefined;
   const port = Number(process.env.PORT ?? 4173);
   const host = process.env.JETLAG_HOST ?? '127.0.0.1';

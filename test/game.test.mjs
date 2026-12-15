@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { openGameStore } from '../src/game-store.mjs';
+import { openGameStore, openTursoGameStore } from '../src/game-store.mjs';
 import { app } from '../src/server.mjs';
 
 const origin = 'https://example.github.io';
@@ -96,7 +97,66 @@ test('requires exactly six digits, throttles failed logins across addresses and 
     time += 16 * 60_000;
     assert.equal((await game.login(credentials, 'c')).teamId, 1);
     time += 8 * 24 * 60 * 60_000;
-    assert.equal(game.state(token).teamId, null);
-    assert.throws(() => game.claim(token, { district: 'Central', claimed: true, confirmed: true }), { status: 401 });
+    assert.equal((await game.state(token)).teamId, null);
+    await assert.rejects(game.claim(token, { district: 'Central', claimed: true, confirmed: true }), { status: 401 });
   } finally { game.close(); }
+});
+
+test('keeps accounts and confirmed claims in the same Turso database across API restarts', async () => {
+  const db = new DatabaseSync(':memory:');
+  const url = 'libsql://jetlag-test.turso.io';
+  const token = 'database-token';
+  const fetcher = async (endpoint, options) => {
+    assert.equal(endpoint.href, 'https://jetlag-test.turso.io/v2/pipeline');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, `Bearer ${token}`);
+    const { requests } = JSON.parse(options.body);
+    assert.deepEqual(requests.at(-1), { type: 'close' });
+    const results = requests.map(({ type, stmt }) => {
+      if (type === 'close') return { type: 'ok', response: { type } };
+      assert.equal(type, 'execute');
+      const parameters = (stmt.args ?? []).map(({ type, value }) => {
+        if (type === 'null') return null;
+        assert.equal(typeof value, 'string');
+        return type === 'integer' ? Number(value) : value;
+      });
+      const records = db.prepare(stmt.sql).all(...parameters);
+      const cols = Object.keys(records[0] ?? {}).map(name => ({ name }));
+      const rows = records.map(record => cols.map(({ name }) => {
+        const value = record[name];
+        if (value === null) return { type: 'null' };
+        return { type: typeof value === 'number' ? 'integer' : 'text', value: String(value) };
+      }));
+      return { type: 'ok', response: { type, result: { cols, rows } } };
+    });
+    return Response.json({ results });
+  };
+
+  try {
+    const connect = () => openTursoGameStore({ url, token, fetcher }, ['Central']);
+    const game = await connect();
+    const server = app(null, undefined, { game, pagesOrigin: origin });
+    const { body: team, status } = await request(server, 'register', { method: 'POST', data: credentials });
+    assert.equal(status, 201);
+    assert.equal(team.teamId, 1);
+    const { status: claimed } = await request(server, 'claim', { method: 'PUT', token: team.token,
+      data: { district: 'Central', claimed: true, confirmed: true } });
+    assert.equal(claimed, 200);
+    game.close();
+
+    const restarted = app(null, undefined, { game: await connect() });
+    const { body: state } = await request(restarted, 'state');
+    assert.deepEqual(state, { teams: [{ id: 1, name: 'Jade' }], claims: [{ teamId: 1, district: 'Central' }], teamId: null });
+    const { body: login } = await request(restarted, 'login', { method: 'POST', data: credentials });
+    assert.equal(login.teamId, 1);
+    assert.notEqual(login.token, team.token);
+  } finally { db.close(); }
+});
+
+test('reports missing or unauthorized Turso credentials instead of opening a local database', async () => {
+  const url = 'https://jetlag-test.turso.io';
+  await assert.rejects(openTursoGameStore({ url }, []), /Set both TURSO_DATABASE_URL and TURSO_AUTH_TOKEN/);
+  await assert.rejects(openTursoGameStore({ url: 'http://example.test', token: 'token' }, []), /TURSO_DATABASE_URL/);
+  const denied = () => new Response(null, { status: 401 });
+  await assert.rejects(openTursoGameStore({ url, token: 'invalid', fetcher: denied }, []), /HTTP 401/);
 });

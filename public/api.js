@@ -7,7 +7,8 @@ export async function gameApi(action, { token, method = 'GET', data } = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   if (data !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(`${gameOrigin ?? ''}/api/game/${action}`, {
-    method, headers, body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(8000)
+    method, headers, body: data === undefined ? undefined : JSON.stringify(data),
+    signal: AbortSignal.timeout(method === 'GET' ? 8000 : 25000)
   });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error || 'The live game request failed.'), { status: response.status });
