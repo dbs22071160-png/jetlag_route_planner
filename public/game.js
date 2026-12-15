@@ -2,6 +2,7 @@ import { DistrictIndex } from '../src/districts.mjs';
 import { gameApi, gameEnabled } from './api.js';
 
 const tokenKey = 'jetlag.game.session';
+const sandboxKey = 'jetlag.sandbox.claims';
 const $ = id => document.getElementById(id);
 const color = index => `hsl(${Math.round((156 + index * 137.5) % 360)} 84% 65%)`;
 
@@ -12,6 +13,9 @@ export async function loadGame(map) {
   const districts = new DistrictIndex(source);
   const names = districts.features.map(feature => feature.name).sort((a, b) => a.localeCompare(b));
   const select = $('district-select');
+  const sandboxSelect = $('sandbox-district-select');
+  const sandboxPanel = $('sandbox-districts');
+  const sandboxClaim = $('sandbox-claim-district');
   const marker = $('map-district');
   const dialog = $('claim-dialog');
   const claimButton = $('claim-district');
@@ -23,15 +27,19 @@ export async function loadGame(map) {
   let state = { teams: [], claims: [], teamId: null };
   let token;
   try { token = sessionStorage.getItem(tokenKey); } catch { /* A session can also live in memory. */ }
-  let active = false;
   let registering = false;
   let busy = false;
   let revision = 0;
   let pendingRefresh = 0;
   let pendingClaim;
-  let timer;
+  const sandboxClaims = new Set();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(sandboxKey));
+    if (Array.isArray(saved)) for (const name of saved) if (names.includes(name)) sandboxClaims.add(name);
+  } catch { /* Keep planned claims in memory if storage is unavailable. */ }
 
   map.gameLayers = source.layers;
+  map.sandboxClaims = sandboxClaims;
   map.gameIcon = new Image();
   map.gameIcon.onload = () => map.render();
   map.gameIcon.src = source.icon;
@@ -52,7 +60,10 @@ export async function loadGame(map) {
     return check;
   });
   const divisions = source.layers.findIndex(layer => layer.name === 'Divisions');
-  for (const name of names) select.add(new Option(name, name));
+  for (const name of names) {
+    select.add(new Option(name, name));
+    sandboxSelect.add(new Option(name, name));
+  }
 
   function setToken(value) {
     token = value;
@@ -64,7 +75,7 @@ export async function loadGame(map) {
 
   function message(id, text) {
     const element = $(id);
-    element.textContent = text;
+    if (element.textContent !== text) element.textContent = text;
     element.hidden = !text;
   }
 
@@ -72,20 +83,32 @@ export async function loadGame(map) {
     return state.teams.find(team => team.id === state.teamId);
   }
 
-  function owners() {
-    return state.claims.filter(claim => claim.district === select.value);
+  function owners(district) {
+    return state.claims.filter(claim => claim.district === district);
+  }
+
+  function ownerNames(claims) {
+    return state.teams.filter(team => claims.some(claim => claim.teamId === team.id)).map(team => team.name);
+  }
+
+  function selectedField() {
+    return map.live ? select : sandboxSelect;
   }
 
   function renderMap() {
-    map.selectedDistrict = active ? select.value : '';
-    marker.textContent = select.value;
-    marker.hidden = !active || !select.value || !map.visibleGameLayers.has(divisions);
+    const district = selectedField().value;
+    const visible = map.visibleGameLayers.has(divisions);
+    map.selectedDistrict = district;
+    marker.textContent = district;
+    marker.hidden = !district || !visible;
+    $('live-claims-key').hidden = !visible || !map.districtOwners.size;
+    $('planned-claims-key').hidden = !visible || !sandboxClaims.size;
     map.render();
   }
 
   function renderDistrict() {
-    const claims = owners();
-    const teamNames = state.teams.filter(team => claims.some(claim => claim.teamId === team.id)).map(team => team.name);
+    const claims = owners(select.value);
+    const teamNames = ownerNames(claims);
     const claimed = claims.some(claim => claim.teamId === state.teamId);
     $('district-unlocks').hidden = !select.value;
     $('district-owners').textContent = teamNames.length ? `Unlocked by ${teamNames.join(', ')}`
@@ -93,6 +116,17 @@ export async function loadGame(map) {
     claimButton.hidden = !state.teamId;
     claimButton.disabled = busy;
     claimButton.textContent = claimed ? 'Release district' : 'Claim district';
+  }
+
+  function renderSandboxDistrict() {
+    const district = sandboxSelect.value;
+    const teamNames = ownerNames(owners(district));
+    const planned = sandboxClaims.has(district);
+    $('sandbox-district-actions').hidden = !district;
+    const liveClaims = teamNames.length ? `Live claims by ${teamNames.join(', ')}` : 'No live claims for this district.';
+    message('sandbox-district-owners', $('live-board').hidden ? '' : liveClaims);
+    sandboxClaim.textContent = planned ? 'Remove planned claim' : 'Plan claim';
+    sandboxClaim.classList.toggle('planned', planned);
     renderMap();
   }
 
@@ -124,6 +158,7 @@ export async function loadGame(map) {
     $('team-session').hidden = !team;
     teamForm.hidden = Boolean(team);
     renderDistrict();
+    renderSandboxDistrict();
   }
 
   function apply(next) {
@@ -134,6 +169,7 @@ export async function loadGame(map) {
     state = { teams: next.teams, claims: next.claims, teamId: next.teamId };
     $('live-board').hidden = false;
     message('game-status', '');
+    message('sandbox-live-status', '');
     renderBoard();
   }
 
@@ -142,14 +178,17 @@ export async function loadGame(map) {
   }
 
   async function refresh() {
-    if (!active || !gameEnabled || document.hidden || busy || pendingRefresh) return;
+    if (!gameEnabled || document.hidden || busy || pendingRefresh) return;
     const request = ++revision;
     pendingRefresh = request;
     try {
       const next = await gameApi('state', { token });
-      if (request === revision && active) apply(next);
+      if (request === revision) apply(next);
     } catch (error) {
-      if (request === revision && active) message('game-status', errorText(error, 'The live game is temporarily unavailable. Reconnecting…'));
+      if (request === revision) {
+        message('game-status', errorText(error, 'The live game is temporarily unavailable. Reconnecting…'));
+        message('sandbox-live-status', 'Live claims are temporarily unavailable. Reconnecting…');
+      }
     } finally {
       if (pendingRefresh === request) pendingRefresh = 0;
     }
@@ -167,17 +206,30 @@ export async function loadGame(map) {
     }
   }
 
-  function choose(name) {
-    select.value = name;
+  function choose(field, name) {
+    field.value = name;
     if (name) {
       map.visibleGameLayers.add(divisions);
       layerToggles[divisions].checked = true;
     }
     renderDistrict();
+    renderSandboxDistrict();
   }
 
-  select.addEventListener('change', () => choose(select.value));
-  marker.addEventListener('click', () => select.focus());
+  select.addEventListener('change', () => choose(select, select.value));
+  sandboxSelect.addEventListener('change', () => choose(sandboxSelect, sandboxSelect.value));
+  marker.addEventListener('click', () => {
+    if (!map.live) sandboxPanel.open = true;
+    selectedField().focus();
+  });
+  sandboxClaim.addEventListener('click', () => {
+    const district = sandboxSelect.value;
+    if (map.live || !district) return;
+    if (!sandboxClaims.delete(district)) sandboxClaims.add(district);
+    try { sessionStorage.setItem(sandboxKey, JSON.stringify([...sandboxClaims])); }
+    catch { /* This tab can keep the plan in memory. */ }
+    renderSandboxDistrict();
+  });
   function setRegistering(value) {
     registering = value;
     $('team-name-field').hidden = !registering;
@@ -197,7 +249,7 @@ export async function loadGame(map) {
 
   teamForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || !active) return;
+    if (busy || !map.live) return;
     lock(true);
     message('auth-message', '');
     try {
@@ -216,7 +268,7 @@ export async function loadGame(map) {
   });
 
   $('team-logout').addEventListener('click', async () => {
-    if (busy) return;
+    if (busy || !map.live) return;
     lock(true);
     try {
       const next = await gameApi('logout', { token, method: 'POST' });
@@ -233,8 +285,8 @@ export async function loadGame(map) {
 
   claimButton.addEventListener('click', () => {
     const team = mine();
-    if (!active || busy || !team || !select.value) return;
-    const claimed = !owners().some(claim => claim.teamId === team.id);
+    if (!map.live || busy || !team || !select.value) return;
+    const claimed = !owners(select.value).some(claim => claim.teamId === team.id);
     pendingClaim = { district: select.value, claimed, confirmed: true };
     $('claim-title').textContent = claimed ? 'Confirm district claim' : 'Confirm district release';
     $('claim-description').textContent = claimed ? `Claim ${select.value} for ${team.name}?` : `Release ${select.value} for ${team.name}?`;
@@ -247,7 +299,7 @@ export async function loadGame(map) {
   dialog.addEventListener('close', () => { pendingClaim = undefined; });
   $('claim-form').addEventListener('submit', async event => {
     event.preventDefault();
-    if (!active || busy || !pendingClaim || !dialog.open) return;
+    if (!map.live || busy || !pendingClaim || !dialog.open) return;
     lock(true);
     $('confirm-claim').disabled = true;
     $('cancel-claim').disabled = true;
@@ -273,26 +325,26 @@ export async function loadGame(map) {
   document.addEventListener('visibilitychange', refresh);
   window.addEventListener('focus', refresh);
 
-  if (!gameEnabled) message('game-status', 'This site needs a shared backend to show the live game. Journey planning is available in Sandbox.');
+  sandboxPanel.hidden = false;
+  if (gameEnabled) {
+    message('sandbox-live-status', 'Loading live claims…');
+    setInterval(refresh, 5000);
+  } else {
+    message('game-status', 'This site needs a shared backend to show the live game. Journey planning is available in Sandbox.');
+    message('sandbox-live-status', 'Connect a game backend to see live claims here.');
+  }
   return {
-    setActive(value) {
-      active = value;
-      if (active && gameEnabled) {
-        refresh();
-        timer ??= setInterval(refresh, 5000);
-      } else {
-        clearInterval(timer);
-        timer = undefined;
-        revision++;
-        pendingRefresh = 0;
-        if (dialog.open && !busy) dialog.close();
-      }
+    updateView() {
+      if (!map.live && dialog.open && !busy) dialog.close();
+      refresh();
       renderMap();
     },
     pick(point) {
-      if (!active || $('live-board').hidden || !map.visibleGameLayers.has(divisions)) return;
+      if (!map.visibleGameLayers.has(divisions) || (map.live && $('live-board').hidden)) return;
       const [name] = districts.names(districts.point(point));
-      if (name) choose(name);
+      if (!name) return;
+      if (!map.live) sandboxPanel.open = true;
+      choose(selectedField(), name);
     }
   };
 }

@@ -105,7 +105,9 @@ With just those six files the offline import compiles bus and minibus coverage. 
 
 ### Japanorama HK districts
 
-Use **Layers** to toggle any of the six Japanorama HK overlays. **Divisions** is visible by default and defines the 26 game districts. In **Live game**, create a team with a display name, a login name and a six-digit password. Sign in, select a district and confirm the claim or release for your team. Districts with multiple teams show each team's color. The board refreshes every five seconds while Live game is visible. Use **Sandbox** for journey planning. [Japanorama HK map](https://www.google.com/maps/d/u/0/viewer?mid=1tiXt10ujOImuVieEoy_2WV_ILee_rcM)
+Use **Layers** to toggle any of the six Japanorama HK overlays. **Divisions** is visible by default and defines the 26 game districts. In **Live game**, create a team with a display name, a login name and a six-digit password. Sign in, select a district and confirm the claim or release for your team. Districts with multiple teams show each team's color. Live claims appear in both tabs and refresh every five seconds while the page is visible. [Japanorama HK map](https://www.google.com/maps/d/u/0/viewer?mid=1tiXt10ujOImuVieEoy_2WV_ILee_rcM)
+
+In **Sandbox**, open **District claims** or click a district on the map. Use **Plan claim** to outline that district in dashed amber and **Remove planned claim** to clear it. These planned claims stay in the current browser tab. Live district colors remain visible while you plan journeys.
 
 **Fewest districts** counts each district entered along the mapped walks and rides once, including the endpoints. For routes with missing sailing alignments, the shown count is a minimum based on the known piers and mapped legs. Journeys with complete alignments take priority within the same service availability group.
 

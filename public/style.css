@@ -10,6 +10,7 @@
   --map: #141a23;
   --strategic-road: #5b99ff;
   --walking-route: #c4d0dd;
+  --sandbox-claim: #ffc96d;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -116,12 +117,15 @@ h1 { font-size: clamp(2.35rem, 3.65vw, 3.3rem); letter-spacing: -.075em; line-he
 .layer:hover { background: #354457; }
 .layer input { accent-color: var(--strategic-road); margin: 0; width: 15px; height: 15px; flex: none; }
 .map-district { position: absolute; top: 56px; left: 16px; color: var(--green); text-align: left; max-width: calc(100% - 77px); }
+#map.picking ~ .map-district { display: none; }
 .map-key { display: flex; flex-wrap: wrap; gap: 6px 11px; align-items: center; padding: 8px 10px; font-size: .78rem; }
 .map-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .map-key i { display: inline-block; width: 17px; height: 0; }
 .key-strategy { border-top: 3px solid var(--strategic-road); }
 .map-key .key-transit i { height: 3px; border-radius: 2px; background: var(--service-swatch); }
 .key-walk { border-top: 2px dashed var(--walking-route); }
+.map-key .key-live-claims { height: 7px; border-radius: 2px; background: linear-gradient(100deg, #59e6b2 50%, #c787f0 50%); }
+.key-planned-claims { border-top: 2px dashed var(--sandbox-claim); }
 .attribution { padding: 5px 7px; font-size: .75rem; pointer-events: auto; color: #d1dde9; white-space: nowrap; }
 .map-controls { position: absolute; right: 16px; top: 75px; display: grid; justify-items: center; overflow: hidden; }
 .map-controls button { display: grid; place-items: center; height: 36px; width: 38px; font-size: 1.38rem; color: #f0f5f9; background: transparent; border: 0; }
@@ -154,6 +158,10 @@ dialog details button { margin: 8px 0; }
 .view-tabs { display: flex; gap: 4px; margin: 0 0 22px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: #f0f3eb; }
 .view-tabs button { width: 50%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-weight: 700; }
 .view-tabs button[aria-selected=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px #1c243024; }
+.sandbox-districts { margin: -7px 0 16px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: #f3f6ee; }
+.sandbox-districts summary { cursor: pointer; font-size: .9rem; font-weight: 720; }
+.sandbox-districts .district-field, #sandbox-claim-district { margin-top: 8px; }
+#sandbox-claim-district.planned { border-color: #c88b36; background: #fff3d9; }
 .live-districts, .live-teams { margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--line); }
 .live-districts h2, .live-teams h2 { font-size: 1.16rem; letter-spacing: -.03em; margin: 0 0 8px; }
 .team-account { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f3f6ee; }

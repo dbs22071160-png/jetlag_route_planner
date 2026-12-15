@@ -44,8 +44,7 @@ function coordinate(value) {
 }
 
 const map = new JourneyMap($('map'), point => {
-  if (map.live) { game?.pick(point); return; }
-  if (!picking) return;
+  if (map.live || !picking) { game?.pick(point); return; }
   const place = coordinate(`${point[1]}, ${point[0]}`);
   if (!place) { $('map-prompt').textContent = 'Choose a point within Hong Kong.'; return; }
   choose(picking, place, false);
@@ -53,7 +52,7 @@ const map = new JourneyMap($('map'), point => {
 });
 loadGame(map).then(controls => {
   game = controls;
-  game.setActive(map.live);
+  game.updateView();
   $('ranking').querySelector('[value="districts"]').disabled = false;
 }).catch(() => {
   $('game-layers').textContent = 'Japanorama HK layers unavailable.';
@@ -77,7 +76,7 @@ function showView(view) {
   map.live = view === 'live';
   $('map-title').textContent = map.live ? 'Live districts' : 'Journey sandbox';
   $('map-key').hidden = map.live;
-  game?.setActive(map.live);
+  game?.updateView();
   map.render();
 }
 

@@ -66,6 +66,18 @@
         <h1 id="planner-title">Plan a journey</h1>
         <p>Find public transport that avoids Strategic Routes 1–10.</p>
       </div>
+      <details id="sandbox-districts" class="sandbox-districts" hidden>
+        <summary>District claims</summary>
+        <label class="district-field" for="sandbox-district-select"><span>Select a district or click it on the map</span>
+          <select id="sandbox-district-select"><option value="">Choose a district</option></select>
+        </label>
+        <p id="sandbox-live-status" class="team-note" role="status" hidden></p>
+        <div id="sandbox-district-actions" hidden>
+          <p id="sandbox-district-owners" class="team-note"></p>
+          <button id="sandbox-claim-district" type="button" class="game-secondary">Plan claim</button>
+        </div>
+        <p class="team-note">Planned claims stay in this browser tab.</p>
+      </details>
       <form id="planner" novalidate>
         <div class="places">
           <div class="place-row">
@@ -135,7 +147,7 @@
         <button type="button" id="map-home" aria-label="Fit journey or reset map" title="Fit journey or reset map"><i class="crosshair" aria-hidden="true"></i></button>
       </div>
       <div class="map-footer">
-        <div class="map-key" id="map-key" aria-label="Map legend"><span><i class="key-strategy"></i>Strategic roads</span><span><i class="key-walk"></i>Walk</span></div>
+        <div class="map-key" id="map-key" aria-label="Map legend"><span><i class="key-strategy"></i>Strategic roads</span><span><i class="key-walk"></i>Walk</span><span id="live-claims-key" hidden><i class="key-live-claims"></i>Live claims</span><span id="planned-claims-key" hidden><i class="key-planned-claims"></i>Planned claims</span></div>
         <span class="attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></span>
       </div>
     </section>

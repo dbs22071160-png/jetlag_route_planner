@@ -25,6 +25,7 @@ export class JourneyMap {
     const colors = getComputedStyle(canvas);
     this.roadColor = colors.getPropertyValue('--strategic-road').trim();
     this.walkColor = colors.getPropertyValue('--walking-route').trim();
+    this.sandboxClaimColor = colors.getPropertyValue('--sandbox-claim').trim();
     this.pick = pick;
     this.center = defaultPoint;
     this.zoom = 11;
@@ -35,6 +36,7 @@ export class JourneyMap {
     this.gameLayers = [];
     this.visibleGameLayers = new Set([0]);
     this.districtOwners = new Map();
+    this.sandboxClaims = new Set();
     this.districtPatterns = new Map();
     this.legs = [];
     this.pins = [];
@@ -300,6 +302,7 @@ export class JourneyMap {
       }
     };
     const pins = [];
+    const planned = [];
     let selected;
     for (const [index, layer] of this.gameLayers.entries()) {
       if (!this.visibleGameLayers.has(index)) continue;
@@ -317,7 +320,8 @@ export class JourneyMap {
     if (this.visibleGameLayers.has(divisions)) for (const feature of this.gameLayers[divisions].features) {
       if (!feature.rings) continue;
       if (feature.name === this.selectedDistrict) selected = feature;
-      const owners = this.live ? this.districtOwners.get(feature.name) : null;
+      if (!this.live && this.sandboxClaims.has(feature.name)) planned.push(feature.rings);
+      const owners = this.districtOwners.get(feature.name);
       if (!owners?.length) continue;
       polygon(feature.rings);
       ctx.globalAlpha = 0.4;
@@ -333,6 +337,19 @@ export class JourneyMap {
       ctx.lineWidth = 2;
       ctx.strokeStyle = '#f5ffd7';
       ctx.stroke();
+    }
+    if (planned.length) {
+      ctx.setLineDash([6, 4]);
+      for (const rings of planned) {
+        polygon(rings);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#17212e';
+        ctx.stroke();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = this.sandboxClaimColor;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
     }
     for (const pin of pins) {
       const [x, y] = screen(pin.point);
