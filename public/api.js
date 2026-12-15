@@ -1,4 +1,18 @@
 export const staticSite = document.querySelector('meta[name="jetlag-static"]') !== null;
+const gameOrigin = staticSite ? document.querySelector('meta[name="jetlag-game-api"]')?.content : '';
+export const gameEnabled = !staticSite || Boolean(gameOrigin);
+
+export async function gameApi(action, { token, method = 'GET', data } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (data !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${gameOrigin ?? ''}/api/game/${action}`, {
+    method, headers, body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(8000)
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error || 'The live game request failed.'), { status: response.status });
+  return result;
+}
 
 let worker;
 let workerError;

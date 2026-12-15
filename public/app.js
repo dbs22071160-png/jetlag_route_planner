@@ -1,5 +1,5 @@
 import { JourneyMap } from './map.js';
-import { api, staticSite } from './api.js';
+import { api, gameEnabled, staticSite } from './api.js';
 import { journeyLegStyles } from './transit.js';
 import { loadGame } from './game.js';
 
@@ -18,7 +18,7 @@ let routeVersion = 0;
 let ready = false;
 let selectedOption = null;
 let hasResults = false;
-let pickDistrict;
+let game;
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -44,17 +44,60 @@ function coordinate(value) {
 }
 
 const map = new JourneyMap($('map'), point => {
-  if (!picking) { pickDistrict?.(point); return; }
+  if (map.live) { game?.pick(point); return; }
+  if (!picking) return;
   const place = coordinate(`${point[1]}, ${point[0]}`);
   if (!place) { $('map-prompt').textContent = 'Choose a point within Hong Kong.'; return; }
   choose(picking, place, false);
   pickMode(null);
 });
-loadGame(map).then(pick => {
-  pickDistrict = pick;
+loadGame(map).then(controls => {
+  game = controls;
+  game.setActive(map.live);
   $('ranking').querySelector('[value="districts"]').disabled = false;
-}).catch(() => { $('game-layers').textContent = 'Japanorama HK layers unavailable.'; });
+}).catch(() => {
+  $('game-layers').textContent = 'Japanorama HK layers unavailable.';
+  $('game-status').textContent = 'The district map could not load. Reload the page to try again.';
+});
 const states = Object.fromEntries(fields.map(id => [id, { id, field: $(id), list: $(`${id}-results`), place: null, index: -1, timer: null }]));
+
+const views = ['live', 'sandbox'];
+function viewFromHash() {
+  const view = location.hash.slice(1);
+  return views.includes(view) ? view : gameEnabled ? 'live' : 'sandbox';
+}
+
+function showView(view) {
+  for (const id of views) {
+    $(`${id}-tab`).setAttribute('aria-selected', String(id === view));
+    $(`${id}-tab`).tabIndex = id === view ? 0 : -1;
+    $(`${id}-view`).hidden = id !== view;
+  }
+  pickMode(null);
+  map.live = view === 'live';
+  $('map-title').textContent = map.live ? 'Live districts' : 'Journey sandbox';
+  $('map-key').hidden = map.live;
+  game?.setActive(map.live);
+  map.render();
+}
+
+for (const [index, view] of views.entries()) {
+  const tab = $(`${view}-tab`);
+  tab.addEventListener('click', () => {
+    history.replaceState(null, '', `#${view}`);
+    showView(view);
+  });
+  tab.addEventListener('keydown', event => {
+    const next = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const selected = $(`${views[next]}-tab`);
+    selected.focus();
+    selected.click();
+  });
+}
+window.addEventListener('hashchange', () => showView(viewFromHash()));
+showView(viewFromHash());
 
 function close(state) {
   state.list.hidden = true;
@@ -75,7 +118,7 @@ function clearJourney() {
 
 function updatePins(fit) {
   map.pins = fields.map(id => states[id].place);
-  if (fit) map.fit();
+  if (fit && !map.live) map.fit();
   else map.render();
 }
 
@@ -386,7 +429,7 @@ function showJourney(journey, styles, destination, departureAt) {
   destination.replaceChildren(summary, list);
   map.legs = journey.legs.map((leg, index) => ({ ...leg, style: styles[index] }));
   updateMapKey(journey.legs, styles);
-  map.fit();
+  if (!map.live) map.fit();
 }
 
 const reasons = {

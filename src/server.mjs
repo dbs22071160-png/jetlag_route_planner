@@ -1,11 +1,14 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { graphFile } from './sources.mjs';
 import { loadRouter } from './snapshot.mjs';
 import { ArrivalService } from './arrivals.mjs';
 import { placeSearch, planJourney, RequestError, routingStatus } from './journey-api.mjs';
 import { crossBoundaryDepartures } from './ferry-status.mjs';
+import { openGameStore } from './game-store.mjs';
+import { DistrictIndex } from './districts.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']],
@@ -34,14 +37,45 @@ async function body(request) {
   return parsed;
 }
 
-export function app(router, arrivals = new ArrivalService()) {
+async function gameRequest(req, res, path, game, pagesOrigin) {
+  if (!game) throw new RequestError(503, 'The live game database is unavailable.');
+  const origin = req.headers.origin;
+  if (origin && origin === pagesOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS' && origin && origin === pagesOrigin) {
+    res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' });
+    return res.end();
+  }
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+  if (path === '/api/game/state' && req.method === 'GET') return respond(res, 200, game.state(token));
+  if (path === '/api/game/logout' && req.method === 'POST') return respond(res, 200, game.logout(token));
+  const authenticate = path === '/api/game/register' || path === '/api/game/login';
+  const claim = path === '/api/game/claim' && req.method === 'PUT';
+  if (!(authenticate && req.method === 'POST') && !claim) throw new RequestError(404, 'Unknown game request.');
+  let input;
+  try {
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new Error('Expected JSON');
+    input = await body(req);
+    if (Array.isArray(input)) throw new Error('Expected an object');
+  } catch { throw new RequestError(400, 'Invalid game request.'); }
+  if (claim) return respond(res, 200, game.claim(token, input));
+  const address = req.socket.remoteAddress ?? 'local';
+  if (path === '/api/game/register') return respond(res, 201, await game.register(input, address));
+  return respond(res, 200, await game.login(input, address));
+}
+
+export function app(router, arrivals = new ArrivalService(), { game, pagesOrigin } = {}) {
   const search = placeSearch(router?.stops ?? []);
   const roadsJSON = JSON.stringify(router?.data.roads ?? []);
   return createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const { pathname } = url;
     try {
-      if (pathname === '/api/status' && req.method === 'GET') {
+      if (pathname.startsWith('/api/game/')) {
+        await gameRequest(req, res, pathname, game, pagesOrigin);
+      } else if (pathname === '/api/status' && req.method === 'GET') {
         respond(res, 200, routingStatus(router));
       } else if (pathname === '/api/roads' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=3600' });
@@ -73,18 +107,27 @@ export function app(router, arrivals = new ArrivalService()) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let router;
-  try {
-    router = await loadRouter(graphFile);
-    console.log(`Loaded ${router.patterns.length} service sections and ${router.stops.length} stops.`);
-  } catch (error) {
-    if (error.code !== 'ENOENT') console.error(error.message);
-    console.log('Route data unavailable. Run npm run setup and restart the server.');
+  if (process.env.JETLAG_GAME_ONLY !== '1') {
+    try {
+      router = await loadRouter(graphFile);
+      console.log(`Loaded ${router.patterns.length} service sections and ${router.stops.length} stops.`);
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.error(error.message);
+      console.log('Route data unavailable. Run npm run setup and restart the server.');
+    }
   }
+  const districts = new DistrictIndex(JSON.parse(await readFile(new URL('../public/game-map.json', import.meta.url), 'utf8')));
+  const database = resolve(process.env.JETLAG_GAME_DATABASE ?? fileURLToPath(new URL('../data/game.sqlite', import.meta.url)));
+  await mkdir(dirname(database), { recursive: true });
+  const game = openGameStore(database, districts.features.map(feature => feature.name), { pepper: process.env.JETLAG_GAME_SECRET });
+  const pagesOrigin = process.env.JETLAG_PAGES_ORIGIN ? new URL(process.env.JETLAG_PAGES_ORIGIN).origin : undefined;
   const port = Number(process.env.PORT ?? 4173);
-  const server = app(router);
+  const host = process.env.JETLAG_HOST ?? '127.0.0.1';
+  const server = app(router, undefined, { game, pagesOrigin });
+  server.on('close', () => game.close());
   server.on('error', error => {
-    console.error(`Could not listen on 127.0.0.1:${port} (${error.code ?? error.message}).`);
+    console.error(`Could not listen on ${host}:${port} (${error.code ?? error.message}).`);
     process.exitCode = 1;
   });
-  server.listen(port, '127.0.0.1', () => console.log(`Jetlag is running at http://127.0.0.1:${port}`));
+  server.listen(port, host, () => console.log(`Jetlag is running at http://${host}:${port}`));
 }

@@ -2,7 +2,7 @@
   "name": "jetlag-hk",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node src/server.mjs",
     "setup": "node src/prepare.mjs",

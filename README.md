@@ -17,9 +17,23 @@ Open [the static preview](http://127.0.0.1:4173). The build uses the root `index
 
 The static site searches stop names locally and supports map pins and coordinates. Address search and live arrivals depend on the external APIs allowing browser requests from the site. When an arrival feed is inaccessible, Jetlag uses the available timetable or shows a minimum journey time. Basemap tiles also require internet access.
 
+### Host the shared game for GitHub Pages
+
+Run Jetlag's Node server on a host with persistent disk and an HTTPS URL. For a Pages deployment the server can run only the game API, since the published Sandbox runs the route planner in a browser worker. [GitHub Pages hosting](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages)
+
+| Backend environment variable | Value |
+| --- | --- |
+| `JETLAG_GAME_ONLY` | `1` to start without preparing or loading the transit snapshot |
+| `JETLAG_HOST` | `0.0.0.0` for a hosted service or `127.0.0.1` behind a reverse proxy on the same host |
+| `JETLAG_GAME_DATABASE` | File on the persistent disk, for example `/var/lib/jetlag/game.sqlite` |
+| `JETLAG_PAGES_ORIGIN` | The Pages origin, for example `https://dbs22071160-png.github.io` |
+| `JETLAG_GAME_SECRET` | A long random secret kept on the backend. Keep the value with backups so existing team passwords continue to work after restoring the database. |
+
+Start the service with `npm start`. In the GitHub repository under **Settings → Secrets and variables → Actions → Variables**, set `JETLAG_GAME_API` to the backend's HTTPS origin and rerun **Deploy Jetlag to GitHub Pages**. The Pages build can serve Sandbox on its own while you set up the backend. Existing teams and claims that were saved in a single browser predate shared accounts. Create shared accounts and confirm any claims you want to carry forward.
+
 ## Run locally
 
-Requires Node.js 22 or later. No npm dependencies are required. Initial data preparation needs internet access and may take several minutes. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) to let setup run a pinned Fiona wheel for File Geodatabase archives and Osmium for the OpenStreetMap fallback. The importer uses Python packages in an isolated environment. On machines without uv, it can use Fiona and Osmium already installed for `python3`.
+Requires Node.js 22.13 or later. No npm dependencies are required. Initial data preparation needs internet access and may take several minutes. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) to let setup run a pinned Fiona wheel for File Geodatabase archives and Osmium for the OpenStreetMap fallback. The importer uses Python packages in an isolated environment. On machines without uv, it can use Fiona and Osmium already installed for `python3`.
 
 ```sh
 cd ~/Downloads/Projects/jetlag
@@ -28,6 +42,8 @@ npm start
 ```
 
 Open [Jetlag on localhost](http://127.0.0.1:4173). Set `PORT` to use another port. The server loads the prepared routing snapshot once at startup and reads the selected transit geometry from its companion file. Keep `network.json` and its matching `transit-*.jsonl` file together in `data/`. Run `npm run setup -- --refresh` and restart the server to incorporate upstream updates. Address search and basemap tiles use internet access. Route searches and stop-name suggestions use the local snapshot.
+
+The server creates `data/game.sqlite` for team accounts and district claims. All browsers using that server see the same board. The database is separate from the transit snapshot and excluded from Git.
 
 Setup reuses any complete downloads in `data/raw/`. For the spatial layers it tries the publisher archives and the CSDI file and feature APIs. If those are unavailable, it can use the HK Bus Crawling bulk mirror of CSDI bus and minibus alignments and a [Geofabrik extract of OpenStreetMap](https://download.geofabrik.de/asia/china/hong-kong.html) for walking. The official numbered centreline is required. The OpenStreetMap fallback preserves mapped connections by node ID and may have different footpath coverage from the Lands Department survey. The walking source appears in **Data & coverage**.
 
@@ -65,7 +81,7 @@ With just those six files the offline import compiles bus and minibus coverage. 
 
 ### Japanorama HK districts
 
-Use **Layers** to toggle any of the six Japanorama HK overlays. **Divisions** is visible by default and defines the 26 game districts. Select a district on the map or under **Districts & teams**, add team names, and check every team that has unlocked the selected district. Districts with multiple teams show each team's color. Team names and unlocks persist in the current browser. [Japanorama HK map](https://www.google.com/maps/d/u/0/viewer?mid=1tiXt10ujOImuVieEoy_2WV_ILee_rcM)
+Use **Layers** to toggle any of the six Japanorama HK overlays. **Divisions** is visible by default and defines the 26 game districts. In **Live game**, create a team with a display name, a login name and a six-digit password. Sign in, select a district and confirm the claim or release for your team. Districts with multiple teams show each team's color. The board refreshes every five seconds while Live game is visible. Use **Sandbox** for journey planning. [Japanorama HK map](https://www.google.com/maps/d/u/0/viewer?mid=1tiXt10ujOImuVieEoy_2WV_ILee_rcM)
 
 **Fewest districts** counts each district entered along the mapped walks and rides once, including the endpoints. For routes with missing sailing alignments, the shown count is a minimum based on the known piers and mapped legs. Journeys with complete alignments take priority within the same service availability group.
 

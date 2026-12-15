@@ -14,6 +14,9 @@ const destination = join(root, 'dist');
 const modules = ['arrivals', 'build-data', 'districts', 'ferry-status', 'geo', 'heap', 'hk-grid', 'journey-api', 'options', 'router', 'timetable', 'transit-metadata', 'walking'];
 
 async function build() {
+  const gameOrigin = process.env.JETLAG_GAME_API ? new URL(process.env.JETLAG_GAME_API) : null;
+  if (gameOrigin && gameOrigin.protocol !== 'https:') throw new Error('JETLAG_GAME_API must use HTTPS.');
+  const gameMeta = gameOrigin ? `  <meta name="jetlag-game-api" content="${gameOrigin.origin}">\n` : '';
   const [{ data, calendar, readGeometry }, gameMap] = await Promise.all([
     loadNetwork(graphFile), readFile(join(root, 'public', 'game-map.json'), 'utf8').then(JSON.parse)
   ]);
@@ -24,7 +27,7 @@ async function build() {
     await Promise.all(['src', 'static', 'data/geometry'].map(path => mkdir(join(pending, path), { recursive: true })));
     const index = await readFile(join(root, 'index.html'), 'utf8');
     await Promise.all([
-      writeFile(join(pending, 'index.html'), index.replace('</head>', '  <meta name="jetlag-static" content="true">\n</head>')),
+      writeFile(join(pending, 'index.html'), index.replace('</head>', `  <meta name="jetlag-static" content="true">\n${gameMeta}</head>`)),
       writeFile(join(pending, '.nojekyll'), ''),
       cp(join(root, 'public'), join(pending, 'public'), { recursive: true }),
       copyFile(join(root, 'static/planner-worker.mjs'), join(pending, 'static/planner-worker.mjs')),

@@ -31,6 +31,7 @@ export class JourneyMap {
     this.roads = [];
     this.tiles = new Map();
     this.showRoads = true;
+    this.live = false;
     this.gameLayers = [];
     this.visibleGameLayers = new Set([0]);
     this.districtOwners = new Map();
@@ -122,7 +123,7 @@ export class JourneyMap {
   }
 
   fit() {
-    const points = [...this.pins.filter(Boolean).map(value => value.point),
+    const points = this.live ? [] : [...this.pins.filter(Boolean).map(value => value.point),
       ...this.legs.flatMap(leg => leg.mode === 'ferry' && !leg.line.length ? leg.via.map(pier => pier.point) : leg.line)];
     if (points.length < 2) {
       this.center = points[0] ?? defaultPoint;
@@ -216,6 +217,7 @@ export class JourneyMap {
       for (const { line } of this.roads) { path(line); ctx.stroke(); }
       ctx.globalAlpha = 1;
     }
+    if (this.live) return;
     for (const [i, leg] of this.legs.entries()) {
       const walk = leg.mode === 'walk';
       const focus = this.focus === i;
@@ -315,7 +317,7 @@ export class JourneyMap {
     if (this.visibleGameLayers.has(divisions)) for (const feature of this.gameLayers[divisions].features) {
       if (!feature.rings) continue;
       if (feature.name === this.selectedDistrict) selected = feature;
-      const owners = this.districtOwners.get(feature.name);
+      const owners = this.live ? this.districtOwners.get(feature.name) : null;
       if (!owners?.length) continue;
       polygon(feature.rings);
       ctx.globalAlpha = 0.4;

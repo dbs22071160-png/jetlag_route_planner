@@ -151,18 +151,33 @@ dialog details button { margin: 8px 0; }
 }
 .ranking { border-top: 1px solid var(--line); }
 .ranking select { min-width: 152px; }
-.district-panel { margin-top: 14px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .875rem; }
-.district-panel summary { cursor: pointer; font-weight: 650; }
-.district-field, .team-form { display: grid; gap: 5px; margin-top: 10px; }
-.district-field select, .team-form input, .team-form button { min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
-.team-form div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
-.team-form button { font-weight: 650; }
-#district-unlocks { min-width: 0; margin: 8px 0 0; padding: 4px 8px 6px; border: 1px solid var(--line); border-radius: 6px; }
-.team-checks label { display: flex; align-items: center; gap: 6px; padding: 4px 0; overflow-wrap: anywhere; cursor: pointer; }
-.team-list { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 9px 0 0; padding: 0; }
-.team-list li { display: flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; padding: 3px 6px; border-radius: 5px; background: #eef1e8; }
-.team-list i, .team-checks i { flex: none; width: 9px; height: 9px; border-radius: 50%; }
-.team-note { margin: 7px 0 0; color: var(--muted); font-size: .77rem; }
+.view-tabs { display: flex; gap: 4px; margin: 0 0 22px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: #f0f3eb; }
+.view-tabs button { width: 50%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-weight: 700; }
+.view-tabs button[aria-selected=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px #1c243024; }
+.live-districts, .live-teams { margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--line); }
+.live-districts h2, .live-teams h2 { font-size: 1.16rem; letter-spacing: -.03em; margin: 0 0 8px; }
+.team-account { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f3f6ee; }
+.team-form { display: grid; gap: 9px; }
+.team-form label, .district-field { display: grid; gap: 4px; font-size: .85rem; font-weight: 650; }
+.district-field select, .team-form input, .game-primary, .game-secondary { min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+.game-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.game-primary, .game-secondary { font-size: .85rem; font-weight: 700; }
+.game-primary { background: var(--green); border-color: #b6d24b; }
+.game-primary:disabled, .game-secondary:disabled { opacity: .6; cursor: wait; }
+.game-primary:hover:not(:disabled) { background: #c9f047; }
+.game-secondary:hover:not(:disabled) { background: #eef2e8; }
+.team-session { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .9rem; }
+.team-session span { overflow-wrap: anywhere; }
+.team-session button { flex: none; }
+#district-unlocks { margin-top: 8px; }
+#claim-district { margin-top: 8px; }
+.team-list { list-style: none; display: grid; gap: 4px; margin: 0; padding: 0; }
+.team-list li { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 5px; background: #eef1e8; font-size: .85rem; }
+.team-list i { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.team-list small { flex: none; margin-left: auto; color: var(--muted); }
+.team-note { margin: 7px 0 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+#claim-dialog .game-actions { margin-top: 14px; justify-content: flex-end; }
+#claim-error { color: #873f0d; }
 .journey-districts { overflow-wrap: anywhere; }
 .options-header { display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 11px; }
 .options-header h2 { font-size: 1.2rem; margin: 0 0 4px; letter-spacing: -.025em; }

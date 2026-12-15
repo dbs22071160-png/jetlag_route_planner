@@ -52,6 +52,8 @@ jobs:
         if: steps.snapshot.outputs.cache-hit != 'true'
         run: npm run setup
       - name: Build the static site
+        env:
+          JETLAG_GAME_API: ${{ vars.JETLAG_GAME_API }}
         run: npm run build:pages
       - uses: actions/upload-pages-artifact@v4
         with:

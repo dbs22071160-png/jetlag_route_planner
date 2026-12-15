@@ -16,7 +16,51 @@
     <button type="button" id="about" class="about-button">Data &amp; coverage</button>
   </header>
   <main class="layout">
-    <section class="sidebar" aria-labelledby="planner-title">
+    <div class="sidebar">
+      <div class="view-tabs" role="tablist" aria-label="Jetlag view">
+        <button type="button" id="live-tab" role="tab" aria-controls="live-view" aria-selected="false" tabindex="-1">Live game</button>
+        <button type="button" id="sandbox-tab" role="tab" aria-controls="sandbox-view" aria-selected="true">Sandbox</button>
+      </div>
+      <section id="live-view" role="tabpanel" aria-labelledby="live-tab" hidden>
+        <div class="intro">
+          <h1>Live game</h1>
+          <p>See which teams have unlocked each district.</p>
+        </div>
+        <p id="game-status" class="notice muted" role="status">Connecting to the live game…</p>
+        <div id="live-board" hidden>
+          <div class="team-account" id="account-panel">
+            <form id="team-form" class="team-form">
+              <label id="team-name-field" hidden>Team name<input id="team-name" placeholder="Enter a team name" maxlength="40" disabled></label>
+              <label>Login name<input id="team-login" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}" autocomplete="username" autocapitalize="none" spellcheck="false" title="3–32 letters, digits, periods, underscores or hyphens. Start with a letter or digit."></label>
+              <label>Six-digit password<input id="team-pin" type="password" inputmode="numeric" required minlength="6" maxlength="6" pattern="[0-9]{6}" autocomplete="current-password"></label>
+              <div class="game-actions">
+                <button id="team-submit" class="game-primary" type="submit">Sign in</button>
+                <button id="team-mode" class="game-secondary" type="button">Create a team</button>
+              </div>
+            </form>
+            <div class="team-session" id="team-session" hidden>
+              <span id="signed-in-team"></span><button id="team-logout" type="button" class="game-secondary">Sign out</button>
+            </div>
+            <p id="auth-message" class="team-note" role="status" hidden></p>
+          </div>
+          <section class="live-districts" aria-labelledby="live-districts-title">
+            <h2 id="live-districts-title">Districts</h2>
+            <label class="district-field" for="district-select"><span>Select a district or click it on the map</span>
+              <select id="district-select"><option value="">Choose a district</option></select>
+            </label>
+            <div id="district-unlocks" hidden>
+              <p class="team-note" id="district-owners"></p>
+              <button type="button" id="claim-district" class="game-primary" hidden>Claim district</button>
+            </div>
+          </section>
+          <section class="live-teams" aria-labelledby="live-teams-title">
+            <h2 id="live-teams-title">Teams</h2>
+            <ul class="team-list" id="team-list" aria-label="Teams"></ul>
+            <p id="no-teams" class="team-note">No teams have joined yet.</p>
+          </section>
+        </div>
+      </section>
+      <section id="sandbox-view" role="tabpanel" aria-labelledby="sandbox-tab">
       <div class="intro">
         <p class="eyebrow">HONG KONG TRANSIT PLANNER</p>
         <h1 id="planner-title">Plan a journey</h1>
@@ -67,29 +111,14 @@
         </div>
         <button class="primary" type="submit" id="submit">Find a route<span class="button-route" aria-hidden="true">⌖</span></button>
       </form>
-      <details class="district-panel" id="district-panel" hidden>
-        <summary>Districts &amp; teams</summary>
-        <label class="district-field" for="district-select"><span>District to unlock</span>
-          <select id="district-select"><option value="">Choose a district</option></select>
-        </label>
-        <fieldset id="district-unlocks" hidden>
-          <legend>Unlocked by</legend>
-          <div class="team-checks" id="team-checks"></div>
-        </fieldset>
-        <form id="team-form" class="team-form">
-          <label for="team-name">Team name</label>
-          <div><input id="team-name" placeholder="Enter a team name" maxlength="40" required><button type="submit">Add team</button></div>
-        </form>
-        <ul class="team-list" id="team-list" aria-label="Teams" aria-live="polite" hidden></ul>
-        <p class="team-note" id="team-note">Teams and unlocks are saved in this browser.</p>
-      </details>
       <div id="notice" class="notice muted" role="status" aria-live="polite">Loading route data…</div>
       <section id="results" aria-label="Journey results" hidden></section>
-    </section>
+      </section>
+    </div>
     <section class="map-panel" aria-label="Interactive Hong Kong map">
       <canvas id="map" tabindex="0" aria-label="Hong Kong map. Use arrow keys to pan and plus or minus to zoom."></canvas>
       <div class="map-header">
-        <div class="map-title"><span class="map-status" aria-hidden="true"></span> Hong Kong map</div>
+        <div class="map-title"><span class="map-status" aria-hidden="true"></span><span id="map-title">Hong Kong map</span></div>
         <details class="map-layers">
           <summary>Layers</summary>
           <div class="layer-list">
@@ -111,6 +140,15 @@
       </div>
     </section>
   </main>
+  <dialog id="claim-dialog" aria-labelledby="claim-title" aria-describedby="claim-description">
+    <h2 id="claim-title">Confirm district claim</h2>
+    <p id="claim-description"></p>
+    <p id="claim-error" class="team-note" role="status" hidden></p>
+    <form id="claim-form" class="game-actions">
+      <button type="button" id="cancel-claim" class="game-secondary" autofocus>Cancel</button>
+      <button type="submit" id="confirm-claim" class="game-primary">Confirm claim</button>
+    </form>
+  </dialog>
   <dialog id="data-dialog">
     <form method="dialog"><button class="close-button" aria-label="Close coverage information">×</button></form>
     <h2>Data &amp; coverage</h2>
