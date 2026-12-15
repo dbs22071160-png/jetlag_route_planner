@@ -9,7 +9,9 @@ import { crossBoundaryDepartures } from './ferry-status.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/index.html', ['index.html', 'text/html']],
-  ...['style.css', 'app.js', 'map.js', 'api.js', 'transit.js'].flatMap(file => {
+  ['/public/game-map.json', ['public/game-map.json', 'application/json']],
+  ...['districts', 'geo'].map(name => [`/src/${name}.mjs`, [`src/${name}.mjs`, 'text/javascript']]),
+  ...['style.css', 'app.js', 'map.js', 'api.js', 'transit.js', 'game.js'].flatMap(file => {
     const asset = [`public/${file}`, file.endsWith('.css') ? 'text/css' : 'text/javascript'];
     return [[`/public/${file}`, asset], [`/${file}`, asset]];
   })

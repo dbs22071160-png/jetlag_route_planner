@@ -14,8 +14,12 @@ async function loadJSON(file) {
 
 async function loadPlanner() {
   try {
-    const { network, calendar } = await loadJSON('network.json.gz');
-    const router = new Router(network);
+    const [{ network, calendar }, gameMap] = await Promise.all([loadJSON('network.json.gz'),
+      fetch(new URL('../public/game-map.json', import.meta.url)).then(response => {
+        if (!response.ok) throw new Error(`Could not load the game map (${response.status}).`);
+        return response.json();
+      })]);
+    const router = new Router(network, undefined, gameMap);
     router.calendar = { ...calendar, holidays: new Set(calendar.holidays) };
     delete network.walking;
     return { router, search: placeSearch(router.stops) };

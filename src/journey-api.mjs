@@ -42,6 +42,7 @@ export async function planJourney(router, plan, arrivals, { deferGeometry = fals
   if (!validPlan(plan)) throw new RequestError(400, 'Check the Hong Kong coordinates and walking limits.');
   const sort = plan.sort ?? 'time';
   if (!rankings.includes(sort)) throw new RequestError(400, 'Unknown route ranking.');
+  if (sort === 'districts' && !router.districts) throw new RequestError(503, 'Game district data is unavailable.');
   const now = Date.now();
   const scheduledOnly = plan.departure !== undefined;
   const departureAt = scheduledOnly ? parseDeparture(plan.departure) : now;

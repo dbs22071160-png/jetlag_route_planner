@@ -2,6 +2,7 @@ import { roadFilter } from './geo.mjs';
 import { WalkingNetwork } from './walking.mjs';
 import { searchOptions, serviceIdentity, sameService } from './options.mjs';
 import { fareAt } from './transit-metadata.mjs';
+import { DistrictIndex, incompleteDistricts } from './districts.mjs';
 
 export const METRES_PER_MINUTE = 80;
 export const MAX_TRANSFERS = 6;
@@ -16,7 +17,7 @@ export function rideLine(shape, from, to) {
 }
 
 export class Router {
-  constructor(data, readGeometry) {
+  constructor(data, readGeometry, gameMap) {
     this.readGeometry = readGeometry;
     this.data = data;
     this.stops = data.stops;
@@ -34,16 +35,35 @@ export class Router {
       }
     });
     this.transferCache = new Map();
+    this.districts = gameMap ? new DistrictIndex(gameMap) : null;
+    this.districtTransferCache = new Map();
+    this.districtHopCache = new WeakMap();
+  }
+
+  transferWalks(id, max, countDistricts) {
+    const cache = countDistricts ? this.districtTransferCache : this.transferCache;
+    const cached = cache.get(id);
+    if (cached && cached.max >= max) return cached;
+    const masks = countDistricts ? new Map() : null;
+    const result = this.foot.reachable(this.foot.stopSnaps[id], max, countDistricts ? this.districts : null, masks);
+    const walks = { max, result, masks };
+    cache.delete(id);
+    cache.set(id, walks);
+    if (cache.size > 1200) cache.delete(cache.keys().next().value);
+    return walks;
   }
 
   transfers(id, max) {
-    const cached = this.transferCache.get(id);
-    if (cached && cached.max >= max) return cached.result;
-    const result = this.foot.reachable(this.foot.stopSnaps[id], max);
-    this.transferCache.delete(id);
-    this.transferCache.set(id, { max, result });
-    if (this.transferCache.size > 1200) this.transferCache.delete(this.transferCache.keys().next().value);
-    return result;
+    return this.transferWalks(id, max, false).result;
+  }
+
+  rideDistricts(pattern) {
+    if (pattern.districtHops) return pattern.districtHops;
+    if (!this.districtHopCache.has(pattern)) {
+      const shape = pattern.legs ?? this.readGeometry(pattern.geometry);
+      this.districtHopCache.set(pattern, this.districts.rideHops(pattern, shape, this.stops));
+    }
+    return this.districtHopCache.get(pattern);
   }
 
   scan(boardings, limit) {
@@ -114,12 +134,15 @@ export class Router {
     const finish = result => ({ ...result, computationMs: Math.round((performance.now() - began) * 10) / 10 });
     const startSnap = this.foot.endpoint(start.point), endSnap = this.foot.endpoint(end.point);
     if (!startSnap || !endSnap) return finish({ reason: 'outside-walking-network' });
-    const first = this.foot.reachable(startSnap, access * METRES_PER_MINUTE);
-    const last = this.foot.reachable(endSnap, egress * METRES_PER_MINUTE);
+    const districts = settings.sort === 'districts' ? this.districts : null;
+    const firstMasks = districts ? new Map() : null;
+    const lastMasks = districts ? new Map() : null;
+    const first = this.foot.reachable(startSnap, access * METRES_PER_MINUTE, districts, firstMasks);
+    const last = this.foot.reachable(endSnap, egress * METRES_PER_MINUTE, districts, lastMasks);
     for (const id of last.keys()) if (!this.alightable.has(id)) last.delete(id);
     if (!last.size) return finish({ reason: 'no-destination-stop' });
     const result = searchOptions(this, first, last, transfers,
-      { sort: 'time', limit: 10, holiday: false, workLimitMs: 3000, ...settings, began }, METRES_PER_MINUTE);
+      { sort: 'time', limit: 10, holiday: false, workLimitMs: 3000, ...settings, began, firstMasks, lastMasks }, METRES_PER_MINUTE);
     if (result.reason) return finish(result);
     return finish({ limited: result.limited, options: result.candidates.map(candidate =>
       this.reconstruct(candidate, start, end, startSnap, endSnap, settings.holiday, true, settings.deferGeometry, settings.weekend)) });
@@ -128,8 +151,11 @@ export class Router {
   reconstruct(best, start, end, startSnap, endSnap, holiday = false, details = false, deferGeometry = false, weekend = holiday) {
     const stop = id => this.stops[id];
     const walk = (from, to, a, b, metres, kind) => {
-      const route = this.foot.walk(a, metres + 0.001, null, b);
+      // District-ranked searches measure the destination walk from the destination out to the stop.
+      const reverse = kind === 'egress' && best.districtMask !== undefined;
+      const route = this.foot.walk(reverse ? b : a, metres + 0.001, null, reverse ? a : b);
       if (!route) throw new Error('A selected walking leg could not be reconstructed.');
+      if (reverse) route.line.reverse();
       return { mode: 'walk', kind, from, to, ...route, minutes: route.metres / METRES_PER_MINUTE };
     };
     const legs = [walk(stop(best.id), end, this.foot.stopSnaps[best.id], endSnap, best.distance, 'egress')];
@@ -150,6 +176,8 @@ export class Router {
         previous.distance, transfer ? 'transfer' : 'access'));
     }
     return { minutes: details ? legs.reduce((total, leg) => total + leg.minutes, 0) : best.total, changes: best.changes, legs: legs.reverse(),
-      ...(details && { fare: best.fare, walked: best.walked, signature: best.signature }) };
+      ...(details && { fare: best.fare, walked: best.walked, signature: best.signature }),
+      ...(best.districtMask !== undefined && { districts: this.districts.names(best.districtMask), districtCount: best.districtCount,
+        districtsPartial: Boolean(best.districtMask & incompleteDistricts) }) };
   }
 }

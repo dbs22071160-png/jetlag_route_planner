@@ -91,8 +91,10 @@ export async function loadNetwork(path) {
 }
 
 export async function loadRouter(path) {
-  const { data, calendar, readGeometry } = await loadNetwork(path);
-  const router = new Router(data, readGeometry);
+  const [{ data, calendar, readGeometry }, gameMap] = await Promise.all([
+    loadNetwork(path), readJSON(new URL('../public/game-map.json', import.meta.url))
+  ]);
+  const router = new Router(data, readGeometry, gameMap);
   router.calendar = calendar;
   return router;
 }

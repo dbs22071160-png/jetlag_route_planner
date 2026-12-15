@@ -1,6 +1,7 @@
 import { JourneyMap } from './map.js';
 import { api, staticSite } from './api.js';
 import { journeyLegStyles } from './transit.js';
+import { loadGame } from './game.js';
 
 const $ = id => document.getElementById(id);
 const modeNames = { bus: 'Bus', mtrBus: 'MTR Bus', minibus: 'Minibus', mtr: 'MTR', lightRail: 'Light Rail', ferry: 'Ferry', tram: 'Tram', peak: 'Peak Tram' };
@@ -17,6 +18,7 @@ let routeVersion = 0;
 let ready = false;
 let selectedOption = null;
 let hasResults = false;
+let pickDistrict;
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -42,12 +44,16 @@ function coordinate(value) {
 }
 
 const map = new JourneyMap($('map'), point => {
-  if (!picking) return;
+  if (!picking) { pickDistrict?.(point); return; }
   const place = coordinate(`${point[1]}, ${point[0]}`);
   if (!place) { $('map-prompt').textContent = 'Choose a point within Hong Kong.'; return; }
   choose(picking, place, false);
   pickMode(null);
 });
+loadGame(map).then(pick => {
+  pickDistrict = pick;
+  $('ranking').querySelector('[value="districts"]').disabled = false;
+}).catch(() => { $('game-layers').textContent = 'Japanorama HK layers unavailable.'; });
 const states = Object.fromEntries(fields.map(id => [id, { id, field: $(id), list: $(`${id}-results`), place: null, index: -1, timer: null }]));
 
 function close(state) {
@@ -301,7 +307,9 @@ function showOptions(result) {
     button.type = 'button';
     const trips = node('span', undefined, 'route-services');
     trips.append(...option.legs.flatMap((leg, i) => leg.mode === 'walk' ? [] : [serviceBadge(leg, styles[index][i])]));
-    button.append(trips, node('span', `${journeyTime(option)} · ${fareText(option.fare)} · ${changeText(option.changes)}`, 'route-stat'));
+    const stats = [journeyTime(option), fareText(option.fare), changeText(option.changes)];
+    if (option.districts) stats.push(`${option.districtsPartial ? 'At least ' : ''}${option.districtCount} district${option.districtCount === 1 ? '' : 's'}`);
+    button.append(trips, node('span', stats.join(' · '), 'route-stat'));
     if (option.unavailable) button.append(node('span', serviceWarning, 'route-warning'));
     button.addEventListener('click', () => choose(option, index));
     choices.append(button);
@@ -329,6 +337,8 @@ function showJourney(journey, styles, destination, departureAt) {
   if (journey.unknownWaits) title.append(node('p', `Waiting time unavailable at ${journey.unknownWaits === 1 ? 'one boarding stop' : `${journey.unknownWaits} boarding stops`}.`));
   else title.append(node('p', `Estimated arrival ${journeyClock(journey.arrivalAt)} HKT`));
   if (journey.unavailable) title.append(node('p', serviceWarning, 'route-warning'));
+  if (journey.districts?.length) title.append(node('p', journey.districts.join(' · '), 'journey-districts'));
+  if (journey.districtsPartial) title.append(node('p', 'Part of this route has no published alignment. The district count is a minimum.', 'route-warning'));
   summary.append(title, node('small', fareText(journey.fare)));
   const list = node('ol', undefined, 'legs');
   journey.legs.forEach((leg, index) => {

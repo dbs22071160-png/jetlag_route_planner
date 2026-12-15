@@ -2,6 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { graphFile } from './sources.mjs';
 import { loadRouter } from './snapshot.mjs';
 import { isHoliday, routingWait, timetable } from './timetable.mjs';
+import { rankings } from './options.mjs';
 
 const places = {
   'Central Star Ferry Pier': [114.161145, 22.286943], 'Tsim Sha Tsui Star Ferry Pier': [114.168635, 22.293762],
@@ -18,6 +19,8 @@ const cases = [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [9, 10], [11, 6], [12, 13
 const locations = Object.entries(places).map(([name, point]) => ({ name, point }));
 
 try {
+  const sort = process.argv[2] ?? 'time';
+  if (!rankings.includes(sort)) throw new Error(`Unknown ranking: ${sort}`);
   const started = performance.now();
   const router = await loadRouter(graphFile);
   console.log(`Network load and indexing: ${Math.round(performance.now() - started)} ms`);
@@ -27,7 +30,7 @@ try {
       const start = locations[from], end = locations[to];
       const now = Date.now();
       const wait = routingWait(timetable(router.calendar), now);
-      const result = router.planOptions({ start, end, access, egress, transfers }, { wait, holiday: isHoliday(router.calendar, now), limit: 10 });
+      const result = router.planOptions({ start, end, access, egress, transfers }, { sort, wait, holiday: isHoliday(router.calendar, now), limit: sort === 'time' ? 10 : 5 });
       results.push({ query: `${index + 1} ${start.name} to ${end.name}`, maxChanges: transfers.length,
         elapsedMs: result.computationMs, result: result.reason ? (result.limited ? 'search limit' : result.reason) : `${result.options.length} routes${result.limited ? ' (limited)' : ''}` });
     }

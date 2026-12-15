@@ -31,6 +31,10 @@ export class JourneyMap {
     this.roads = [];
     this.tiles = new Map();
     this.showRoads = true;
+    this.gameLayers = [];
+    this.visibleGameLayers = new Set([0]);
+    this.districtOwners = new Map();
+    this.districtPatterns = new Map();
     this.legs = [];
     this.pins = [];
     this.focus = -1;
@@ -204,6 +208,7 @@ export class JourneyMap {
         else ctx.moveTo(x, y);
       });
     };
+    this.paintGame(screen);
     if (this.showRoads) {
       ctx.strokeStyle = this.roadColor;
       ctx.lineWidth = this.zoom < 13 ? 2 : 3.4;
@@ -258,6 +263,85 @@ export class JourneyMap {
       ctx.fillStyle = '#182330'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(i === 0 ? 'A' : 'B', x, y);
     });
+  }
+
+  districtFill(colors) {
+    if (colors.length === 1) return colors[0];
+    const key = colors.join('/');
+    if (this.districtPatterns.has(key)) return this.districtPatterns.get(key);
+    const tile = document.createElement('canvas');
+    tile.width = colors.length * 9;
+    tile.height = tile.width;
+    const ctx = tile.getContext('2d');
+    ctx.lineWidth = 9 / Math.SQRT2;
+    colors.forEach((color, index) => {
+      ctx.strokeStyle = color;
+      for (const shift of [-tile.width, 0, tile.width]) {
+        const x = (index + 0.5) * 9 + shift;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + tile.height, tile.height); ctx.stroke();
+      }
+    });
+    const pattern = this.ctx.createPattern(tile, 'repeat');
+    if (this.districtPatterns.size >= 80) this.districtPatterns.clear();
+    this.districtPatterns.set(key, pattern);
+    return pattern;
+  }
+
+  paintGame(screen) {
+    const { ctx } = this;
+    const polygon = rings => {
+      ctx.beginPath();
+      for (const ring of rings) {
+        ctx.moveTo(...screen(ring[0]));
+        for (const point of ring.slice(1)) ctx.lineTo(...screen(point));
+        ctx.closePath();
+      }
+    };
+    const pins = [];
+    let selected;
+    for (const [index, layer] of this.gameLayers.entries()) {
+      if (!this.visibleGameLayers.has(index)) continue;
+      for (const feature of layer.features) {
+        if (feature.point) { pins.push(feature); continue; }
+        polygon(feature.rings);
+        ctx.fillStyle = feature.fill;
+        ctx.fill('evenodd');
+        ctx.strokeStyle = feature.stroke === '#000000ff' ? '#c2d0df9c' : feature.stroke;
+        ctx.lineWidth = feature.width;
+        ctx.stroke();
+      }
+    }
+    const divisions = this.gameLayers.findIndex(layer => layer.name === 'Divisions');
+    if (this.visibleGameLayers.has(divisions)) for (const feature of this.gameLayers[divisions].features) {
+      if (!feature.rings) continue;
+      if (feature.name === this.selectedDistrict) selected = feature;
+      const owners = this.districtOwners.get(feature.name);
+      if (!owners?.length) continue;
+      polygon(feature.rings);
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = this.districtFill(owners);
+      ctx.fill('evenodd');
+      ctx.globalAlpha = 1;
+    }
+    if (selected) {
+      polygon(selected.rings);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#17212e';
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#f5ffd7';
+      ctx.stroke();
+    }
+    for (const pin of pins) {
+      const [x, y] = screen(pin.point);
+      if (this.gameIcon?.naturalWidth) ctx.drawImage(this.gameIcon, x - 12, y - 24, 24, 24);
+      if (this.zoom >= 13) {
+        ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3; ctx.strokeStyle = '#17212e'; ctx.fillStyle = '#f2f7fd';
+        ctx.strokeText(pin.name, x, y - 24);
+        ctx.fillText(pin.name, x, y - 24);
+      }
+    }
   }
 
   paintFallback(screen) {

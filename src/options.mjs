@@ -1,21 +1,33 @@
 import { fareAt } from './transit-metadata.mjs';
+import { districtCount, incompleteDistricts } from './districts.mjs';
 
-export const rankings = ['time', 'fare', 'transfers', 'walk'];
+export const rankings = ['time', 'fare', 'transfers', 'walk', 'districts'];
 const known = (a, b) => a === b ? 0 : a == null ? 1 : b == null ? -1 : a - b;
 const fareSum = (a, b) => a == null || b == null ? null : a + b;
+const includeDistricts = (label, mask) => {
+  label.districtMask = (label.districtMask ?? 0) | mask;
+  label.districtCount = districtCount(label.districtMask);
+  return label;
+};
 
 export function compareOptions(a, b, sort) {
   const availability = (a.unavailable ?? 0) - (b.unavailable ?? 0);
   if (availability) return availability;
+  if (sort === 'districts') {
+    const partialA = a.districtsPartial ?? Boolean(a.districtMask & incompleteDistricts);
+    const partialB = b.districtsPartial ?? Boolean(b.districtMask & incompleteDistricts);
+    const districts = Number(partialA) - Number(partialB) || a.districtCount - b.districtCount;
+    if (districts) return districts;
+  }
   if (sort === 'fare') return known(a.fare, b.fare) || a.total - b.total || a.changes - b.changes || a.walked - b.walked;
   if (sort === 'transfers') return a.changes - b.changes || a.total - b.total || a.walked - b.walked || known(a.fare, b.fare);
   if (sort === 'walk') return a.walked - b.walked || a.total - b.total || a.changes - b.changes || known(a.fare, b.fare);
   return a.total - b.total || a.changes - b.changes || a.walked - b.walked || known(a.fare, b.fare);
 }
 
-function remember(list, value, size, compare) {
+function remember(list, value, size, compare, distinguishDistricts = false) {
   if (list.length === size && compare(value, list.at(-1)) >= 0) return;
-  const existing = list.findIndex(item => item.signature === value.signature);
+  const existing = list.findIndex(item => item.signature === value.signature && (!distinguishDistricts || item.districtMask === value.districtMask));
   if (existing !== -1) {
     if (compare(value, list[existing]) >= 0) return;
     list.splice(existing, 1);
@@ -88,14 +100,16 @@ function destinationBounds(router, last, transfers, metresPerMinute) {
   return rounds;
 }
 
-export function searchOptions(router, first, last, transfers, { sort, limit, holiday, weekend = holiday, workLimitMs, began, wait }, metresPerMinute) {
+export function searchOptions(router, first, last, transfers, { sort, limit, holiday, weekend = holiday, workLimitMs, began, wait, firstMasks, lastMasks }, metresPerMinute) {
   const best = [];
   const compare = (a, b) => compareOptions(a, b, sort);
-  const labelLimit = 5;
+  const byDistricts = Boolean(firstMasks);
+  const labelLimit = byDistricts ? 12 : 5;
   let boardings = new Map();
   for (const [id, distance] of first) {
-    if (router.boardable[id].length) boardings.set(id, [{ total: distance / metresPerMinute, walked: distance,
-      fare: 0, signature: '', changes: 0, unavailable: 0, distance, stop: id }]);
+    if (!router.boardable[id].length) continue;
+    const label = { total: distance / metresPerMinute, walked: distance, fare: 0, signature: '', changes: 0, unavailable: 0, distance, stop: id };
+    boardings.set(id, [byDistricts ? includeDistricts(label, firstMasks.get(id)) : label]);
   }
   if (!boardings.size) return { reason: 'no-origin-stop' };
   let limited = false;
@@ -113,8 +127,19 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
       const pattern = router.patterns[index];
       const identity = router.identities[index];
       const onBoard = [];
+      const hops = byDistricts ? router.rideDistricts(pattern) : null;
       for (let i = 0; i < pattern.stops.length; i++) {
         const stop = pattern.stops[i], rideTime = pattern.times[i];
+        const hop = hops?.[i - 1];
+        if (hop) {
+          let changed = false;
+          for (const ride of onBoard) {
+            if ((ride.districtMask & hop) === hop) continue;
+            includeDistricts(ride, hop);
+            changed = true;
+          }
+          if (changed) onBoard.sort(compare);
+        }
         if (i > 0 && pattern.dropoff[i] && destination[round].alight.has(stop)) {
           const lastWalk = last.get(stop);
           if (lastWalk !== undefined || !final) {
@@ -123,9 +148,13 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
               const fare = pattern.sectionFares ? fareSum(ride.previous.fare, fareAt(pattern, ride.from, holiday, i, weekend)) : ride.fare;
               const arrival = { ...ride, total, fare, pattern, to: i };
               if (bound && compare(arrival, bound) > 0) continue;
-              if (lastWalk !== undefined) remember(best, { ...arrival, total: total + lastWalk / metresPerMinute,
-                walked: arrival.walked + lastWalk, arrival, id: stop, distance: lastWalk }, limit, compare);
-              if (!final) remember(atStop(arrivals, stop), arrival, labelLimit, compare);
+              if (lastWalk !== undefined) {
+                const value = { ...arrival, total: total + lastWalk / metresPerMinute, walked: arrival.walked + lastWalk,
+                  arrival, id: stop, distance: lastWalk };
+                if (byDistricts) includeDistricts(value, lastMasks.get(stop));
+                remember(best, value, limit, compare);
+              }
+              if (!final) remember(atStop(arrivals, stop), arrival, labelLimit, compare, byDistricts);
             }
           }
         }
@@ -134,9 +163,11 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
           if (sameService(identity, board.previous?.identity) || `${board.signature}|`.includes(`|${identity.key}|`)) continue;
           const expectedWait = wait ? wait(pattern, i, board.total) : 0;
           const unavailable = board.unavailable + (expectedWait === null ? 1 : 0);
-          remember(onBoard, { from: i, total: board.total + (expectedWait ?? 0) - rideTime, walked: board.walked, changes: round, unavailable,
+          const ride = { from: i, total: board.total + (expectedWait ?? 0) - rideTime, walked: board.walked, changes: round, unavailable,
             fare: fareSum(board.fare, fareAt(pattern, i, holiday, undefined, weekend)), previous: board, identity,
-            signature: `${board.signature}|${identity.key}` }, labelLimit, compare);
+            signature: `${board.signature}|${identity.key}` };
+          if (byDistricts) includeDistricts(ride, board.districtMask);
+          remember(onBoard, ride, labelLimit, compare, byDistricts);
         }
       }
       if (!timeRemaining() && best.length) { limited = true; break; }
@@ -150,13 +181,15 @@ export function searchOptions(router, first, last, transfers, { sort, limit, hol
     for (const [id, labels] of candidates) {
       const cutoff = best.length === limit ? best.at(-1) : null;
       if (cutoff && compare(labels[0], cutoff) > 0) break;
-      for (const [stop, distance] of router.transfers(id, max)) {
+      const { result: walks, masks } = byDistricts ? router.transferWalks(id, max, true) : { result: router.transfers(id, max) };
+      for (const [stop, distance] of walks) {
         if (distance > max + 1e-7 || !destination[round + 1].board.has(stop)) continue;
         for (const label of labels) {
           const total = label.total + distance / metresPerMinute;
           const value = { total, walked: label.walked + distance, fare: label.fare,
             changes: round + 1, unavailable: label.unavailable, distance, stop, previous: label, from: id, signature: label.signature };
-          if (!cutoff || compare(value, cutoff) <= 0) remember(atStop(boardings, stop), value, labelLimit, compare);
+          if (byDistricts) includeDistricts(value, label.districtMask | masks.get(stop));
+          if (!cutoff || compare(value, cutoff) <= 0) remember(atStop(boardings, stop), value, labelLimit, compare, byDistricts);
         }
       }
       if (!timeRemaining() && best.length) { limited = true; break; }

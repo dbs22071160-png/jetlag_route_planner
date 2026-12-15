@@ -49,7 +49,7 @@
             <option value="0">0 · Direct</option><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
           </select></span></label>
           <label class="transfer-limit ranking" for="ranking"><span>Rank routes by</span><span class="select"><select id="ranking">
-            <option value="time">Fastest</option><option value="fare">Lowest fare</option><option value="transfers">Fewest interchanges</option><option value="walk">Least walking</option>
+            <option value="time">Fastest</option><option value="fare">Lowest fare</option><option value="transfers">Fewest interchanges</option><option value="walk">Least walking</option><option value="districts" disabled>Fewest districts</option>
           </select></span></label>
           <label class="transfer-limit departure" for="departure-mode"><span>Departure</span><span class="select"><select id="departure-mode">
             <option value="now">Leave now</option><option value="scheduled">Choose date and time</option>
@@ -67,6 +67,22 @@
         </div>
         <button class="primary" type="submit" id="submit">Find a route<span class="button-route" aria-hidden="true">⌖</span></button>
       </form>
+      <details class="district-panel" id="district-panel" hidden>
+        <summary>Districts &amp; teams</summary>
+        <label class="district-field" for="district-select"><span>District to unlock</span>
+          <select id="district-select"><option value="">Choose a district</option></select>
+        </label>
+        <fieldset id="district-unlocks" hidden>
+          <legend>Unlocked by</legend>
+          <div class="team-checks" id="team-checks"></div>
+        </fieldset>
+        <form id="team-form" class="team-form">
+          <label for="team-name">Team name</label>
+          <div><input id="team-name" placeholder="Enter a team name" maxlength="40" required><button type="submit">Add team</button></div>
+        </form>
+        <ul class="team-list" id="team-list" aria-label="Teams" aria-live="polite" hidden></ul>
+        <p class="team-note" id="team-note">Teams and unlocks are saved in this browser.</p>
+      </details>
       <div id="notice" class="notice muted" role="status" aria-live="polite">Loading route data…</div>
       <section id="results" aria-label="Journey results" hidden></section>
     </section>
@@ -74,9 +90,16 @@
       <canvas id="map" tabindex="0" aria-label="Hong Kong map. Use arrow keys to pan and plus or minus to zoom."></canvas>
       <div class="map-header">
         <div class="map-title"><span class="map-status" aria-hidden="true"></span> Hong Kong map</div>
-        <label class="layer"><input type="checkbox" id="show-roads" checked><span>Strategic routes</span></label>
+        <details class="map-layers">
+          <summary>Layers</summary>
+          <div class="layer-list">
+            <label class="layer"><input type="checkbox" id="show-roads" checked><span>Strategic routes</span></label>
+            <div id="game-layers"></div>
+          </div>
+        </details>
       </div>
       <div id="map-prompt" class="map-prompt" hidden></div>
+      <button type="button" id="map-district" class="map-district" hidden></button>
       <div class="map-controls" aria-label="Map controls">
         <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
         <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
@@ -109,6 +132,7 @@
       <li><a href="https://data.gov.hk/en-data/dataset/hk-td-tis_15-road-network-v2" target="_blank" rel="noreferrer">Strategic Route centrelines</a></li>
       <li><a href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-3d-pedestrian-network" target="_blank" rel="noreferrer">Lands Department pedestrian network</a></li>
       <li><a href="https://github.com/hkbus/route-waypoints" target="_blank" rel="noreferrer">HK Bus Crawling@2021 waypoints</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap tram alignments</a></li>
+      <li><a href="https://www.google.com/maps/d/u/0/viewer?mid=1tiXt10ujOImuVieEoy_2WV_ILee_rcM" target="_blank" rel="noreferrer">Japanorama HK game districts and map layers</a></li>
     </ul>
   </dialog>
 </body>

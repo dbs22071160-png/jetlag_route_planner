@@ -93,17 +93,23 @@ export class WalkingNetwork {
     return [[edge.a, gap + edge.len * t], [edge.b, gap + edge.len * (1 - t)]];
   }
 
-  walk(snap, limit, visit, target = null) {
+  walk(snap, limit, visit, target = null, districts = null) {
     if (target && distance(snap.xy, target.xy) < 0.01) return { metres: 0, line: [unproject(snap.xy)] };
     const turn = ++this.generation;
     const { costs, visited } = this;
     const queue = new MinHeap();
     const predecessors = target ? new Map() : null;
-    const relax = (node, cost, from) => {
+    const masks = districts && (this.walkDistricts ??= new Uint32Array(this.nodes.length));
+    const relax = (node, cost, from, edge) => {
       if (cost > limit + 1e-7 || (visited[node] === turn && cost >= costs[node])) return;
       visited[node] = turn;
       costs[node] = cost;
       predecessors?.set(node, from);
+      if (masks) {
+        const xy = this.nodes[node].xy;
+        masks[node] = from === -1 ? districts.segment(snap.xy, snap.p) | districts.segment(snap.p, xy)
+          : masks[from] | (edge[2] ??= districts.segment(this.nodes[from].xy, xy));
+      }
       queue.push(node, cost);
     };
     const end = target ? new Map(this.seeds(target)) : null;
@@ -119,8 +125,10 @@ export class WalkingNetwork {
         best = cost + end.get(node);
         last = node;
       }
-      if (visit) for (const [stop, tail] of this.nodes[node].stops) if (cost + tail <= limit + 1e-7) visit(stop, cost + tail);
-      for (const [next, len] of this.nodes[node].edges) relax(next, cost + len, node);
+      if (visit) for (const [stop, tail] of this.nodes[node].stops) {
+        if (cost + tail <= limit + 1e-7) visit(stop, cost + tail, node, masks?.[node]);
+      }
+      for (const edge of this.nodes[node].edges) relax(edge[0], cost + edge[1], node, edge);
     }
     if (!target || best > limit + 1e-7) return null;
     const coordinates = [snap.xy, snap.p];
@@ -138,17 +146,24 @@ export class WalkingNetwork {
     return a.gap + b.gap + Math.abs(a.t - b.t) * a.edge.len;
   }
 
-  reachable(snap, limit) {
+  reachable(snap, limit, districts = null, masks = null) {
     const result = new Map();
     if (!snap) return result;
-    const record = (stop, cost) => {
-      if (cost < (result.get(stop) ?? Infinity)) result.set(stop, cost);
+    const record = (stop, cost, node, mask) => {
+      if (cost >= (result.get(stop) ?? Infinity)) return;
+      result.set(stop, cost);
+      if (masks) {
+        const target = this.stopSnaps[stop];
+        masks.set(stop, node === undefined
+          ? districts.segment(snap.xy, snap.p) | districts.segment(snap.p, target.p) | districts.segment(target.p, target.xy)
+          : mask | districts.segment(this.nodes[node].xy, target.p) | districts.segment(target.p, target.xy));
+      }
     };
     for (const [stop, other] of snap.edge.stops) {
       const cost = this.direct(snap, other);
       if (cost <= limit + 1e-7) record(stop, cost);
     }
-    this.walk(snap, limit, record);
+    this.walk(snap, limit, record, null, districts);
     return result;
   }
 }

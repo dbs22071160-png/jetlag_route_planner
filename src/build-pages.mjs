@@ -6,14 +6,18 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { loadNetwork } from './snapshot.mjs';
 import { graphFile, pool } from './sources.mjs';
+import { DistrictIndex } from './districts.mjs';
 
 const gzipAsync = promisify(gzip);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const destination = join(root, 'dist');
-const modules = ['arrivals', 'build-data', 'ferry-status', 'geo', 'heap', 'hk-grid', 'journey-api', 'options', 'router', 'timetable', 'transit-metadata', 'walking'];
+const modules = ['arrivals', 'build-data', 'districts', 'ferry-status', 'geo', 'heap', 'hk-grid', 'journey-api', 'options', 'router', 'timetable', 'transit-metadata', 'walking'];
 
 async function build() {
-  const { data, calendar, readGeometry } = await loadNetwork(graphFile);
+  const [{ data, calendar, readGeometry }, gameMap] = await Promise.all([
+    loadNetwork(graphFile), readFile(join(root, 'public', 'game-map.json'), 'utf8').then(JSON.parse)
+  ]);
+  const districts = new DistrictIndex(gameMap);
   const pending = await mkdtemp(join(root, '.pages-'));
   try {
     const geometryDirectory = join(pending, 'data', 'geometry');
@@ -31,6 +35,7 @@ async function build() {
     const written = new Set();
     const geometrySizes = await pool(data.patterns, 6, async pattern => {
       const shape = pattern.legs ?? readGeometry(pattern.geometry);
+      pattern.districtHops = districts.rideHops(pattern, shape, data.stops);
       const json = JSON.stringify(shape);
       // Content-based filenames prevent an older open tab from drawing a different route after a deploy.
       const key = createHash('sha256').update(json).digest('hex').slice(0, 32);
